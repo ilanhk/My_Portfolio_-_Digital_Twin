@@ -1,0 +1,268 @@
+from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import text
+import hashlib
+import hmac
+import secrets
+from datetime import datetime, timedelta, timezone
+import jwt
+from app.database import get_db
+from app.users.models import User
+from app.auth.schemas import RegisterRequest, VerifyEmailRequest, LoginRequest, Verify2FARequest, ForgotPasswordRequest, TokenResponse
+from app.users.schemas import UserResponse
+from app.auth.utils.security import password_hasher, generate_email_verification_token, generate_2fa_code, SECRET_KEY, ALGORITHM, ACCESS_TOKEN_EXPIRE_MINUTES
+from app.emails.sendemail import send_email_verification_email, send_password_reset_email, send_2fa_email
+from app.auth.dependencies import get_current_user
+
+
+router = APIRouter(
+  prefix="/auth",
+  tags=["auth"],
+)
+
+@router.post("/register", response_model=UserResponse, status_code=201)
+async def register(request: RegisterRequest, db: AsyncSession = Depends(get_db)):
+    password_hash = await run_in_threadpool(password_hasher.hash, request.password)
+    user = User(
+        email=request.email,
+        full_name=request.full_name,
+        password_hash=password_hash,
+        company=request.company,
+        job_title=request.job_title,
+        hiring_for=request.hiring_for,
+        notes=request.notes,
+    )
+    db.add(user)
+    email_verification_token = generate_email_verification_token()
+    email_verification_token_hash = hashlib.sha256(email_verification_token.encode()).hexdigest()
+    try:
+        await db.flush()
+        await db.execute(
+            text("""
+                INSERT INTO verification_tokens (user_id, email, purpose, token_hash, expires_at)
+                VALUES (:user_id, :email, 'verify_email', :token_hash, CURRENT_TIMESTAMP + INTERVAL '1 hour')
+            """),
+            {"user_id": user.id, "email": user.email, "token_hash": email_verification_token_hash},
+        )
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        if (
+            getattr(exc.orig, "sqlstate", None) == "23505"
+            and getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+            == "users_email_key"
+        ):
+            raise HTTPException(status_code=409, detail="Email already registered") from exc
+        raise
+    await db.refresh(user)
+    
+    await send_email_verification_email(user.email, email_verification_token)
+
+    return UserResponse(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        company=user.company,
+        job_title=user.job_title,
+        hiring_for=user.hiring_for,
+        notes=user.notes,
+    )
+
+
+
+@router.post("/verify-email")
+async def verify_email(
+    request: VerifyEmailRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    token_hash = hashlib.sha256(request.token.encode()).hexdigest()
+
+    result = await db.execute(
+        text("""
+            DELETE FROM verification_tokens
+            WHERE token_hash = :token_hash
+              AND purpose = 'verify_email'
+              AND expires_at > CURRENT_TIMESTAMP
+            RETURNING user_id, email
+        """),
+        {"token_hash": token_hash},
+    )
+    verification = result.first()
+
+    if verification is None:
+        await db.rollback()
+        raise HTTPException(status_code=400, detail="Invalid or expired token")
+
+    result = await db.execute(
+        text("""
+            UPDATE users SET email_verified = true
+            WHERE id = :user_id AND email = :email
+            RETURNING id
+        """),
+        {"user_id": verification.user_id, "email": verification.email},
+    )
+    if result.first() is None:
+        await db.rollback()
+        raise HTTPException(status_code=400, detail="Invalid or expired token")
+
+    await db.commit()
+    return {"message": "Email verified"}
+
+
+# Login
+@router.post("/login")
+async def login(request: LoginRequest, db: AsyncSession = Depends(get_db)):
+    email_hash = hmac.new(
+        SECRET_KEY.encode(), ("login:" + request.email.lower()).encode(), hashlib.sha256
+    ).hexdigest()
+    limit = await db.execute(
+        text("""
+            INSERT INTO login_attempt_limits (email_hash, attempts, expires_at)
+            VALUES (:email_hash, 1, CURRENT_TIMESTAMP + INTERVAL '15 minutes')
+            ON CONFLICT (email_hash) DO UPDATE SET
+                attempts = CASE WHEN login_attempt_limits.expires_at <= CURRENT_TIMESTAMP
+                    THEN 1 ELSE login_attempt_limits.attempts + 1 END,
+                expires_at = CASE WHEN login_attempt_limits.expires_at <= CURRENT_TIMESTAMP
+                    THEN CURRENT_TIMESTAMP + INTERVAL '15 minutes'
+                    ELSE login_attempt_limits.expires_at END
+            RETURNING attempts
+        """),
+        {"email_hash": email_hash},
+    )
+    attempts = limit.scalar_one()
+    await db.commit()
+    if attempts > 5:
+        raise HTTPException(status_code=429, detail="Too many login attempts")
+
+    result = await db.execute(
+        text("""
+            SELECT id, email, password_hash, email_verified
+            FROM users
+            WHERE email = :email
+        """),
+        {"email": request.email},
+    )
+    user = result.first()
+
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    password_valid = await run_in_threadpool(
+        password_hasher.verify, request.password, user.password_hash
+    )
+    if not password_valid:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    if not user.email_verified:
+        raise HTTPException(status_code=403, detail="Email not verified")
+
+    challenge = secrets.token_urlsafe(32)
+    challenge_hash = hashlib.sha256(challenge.encode()).hexdigest()
+    code = generate_2fa_code()
+    code_hash = hmac.new(
+        SECRET_KEY.encode(), f"2fa:{challenge}:{code}".encode(), hashlib.sha256
+    ).hexdigest()
+    await db.execute(
+        text("""
+            INSERT INTO login_challenges
+                (challenge_hash, user_id, email, code_hash, expires_at)
+            VALUES (:challenge_hash, :user_id, :email, :code_hash,
+                    CURRENT_TIMESTAMP + INTERVAL '10 minutes')
+        """),
+        {"challenge_hash": challenge_hash, "user_id": user.id, "email": user.email, "code_hash": code_hash},
+    )
+    await db.commit()
+    await send_2fa_email(user.email, code)
+
+    return {"message": "2FA code sent", "challenge": challenge}
+
+
+# verify 2FA code from email
+@router.post("/verify-2fa")
+async def verify_2fa(request: Verify2FARequest, response: Response, db: AsyncSession = Depends(get_db)):
+    challenge_hash = hashlib.sha256(request.challenge.encode()).hexdigest()
+    code_hash = hmac.new(
+        SECRET_KEY.encode(), f"2fa:{request.challenge}:{request.code}".encode(), hashlib.sha256
+    ).hexdigest()
+    result = await db.execute(
+        text("""
+            UPDATE login_challenges
+            SET attempts = attempts + 1,
+                consumed_at = CASE WHEN code_hash = :code_hash
+                    THEN CURRENT_TIMESTAMP ELSE consumed_at END
+            WHERE challenge_hash = :challenge_hash
+              AND expires_at > CURRENT_TIMESTAMP
+              AND consumed_at IS NULL
+              AND attempts < 5
+            RETURNING user_id, email, code_hash = :code_hash AS verified
+        """),
+        {"challenge_hash": challenge_hash, "code_hash": code_hash},
+    )
+    verification = result.first()
+    if verification is None or not verification.verified:
+        await db.commit()
+        raise HTTPException(status_code=400, detail="Invalid or expired 2FA code")
+    result = await db.execute(
+        text("""
+            SELECT id FROM users
+            WHERE id = :user_id AND email = :email AND email_verified = true
+        """),
+        {"user_id": verification.user_id, "email": verification.email},
+    )
+    if result.first() is None:
+        await db.rollback()
+        raise HTTPException(status_code=400, detail="Invalid or expired 2FA code")
+
+    expiry = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    token = jwt.encode({"sub": str(verification.user_id), "exp": expiry}, SECRET_KEY, algorithm="HS256")
+    await db.commit()
+    response.set_cookie(
+        key="access_token",
+        value=token,
+        httponly=True,
+        secure=True,
+        samesite="strict",
+        max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        path="/",
+    )
+    return {"message": "Login successful"}
+
+
+# Logout
+@router.post("/logout", dependencies=[Depends(get_current_user)])
+async def logout(response: Response):
+    response.delete_cookie("access_token", path="/", secure=True, httponly=True, samesite="strict")
+    return {"message": "Logged out"}
+
+# forgot password
+@router.post("/forgot-password")
+async def forgot_password(request: ForgotPasswordRequest, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(
+        text("""
+            SELECT id, email
+            FROM users
+            WHERE email = :email
+        """),
+        {"email": request.email},
+    )
+    user = result.first()
+
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    reset_token = generate_email_verification_token()
+    reset_token_hash = hashlib.sha256(reset_token.encode()).hexdigest()
+    await db.execute(
+        text("""
+            INSERT INTO verification_tokens (user_id, email, purpose, token_hash, expires_at)
+            VALUES (:user_id, :email, 'reset_password', :token_hash, CURRENT_TIMESTAMP + INTERVAL '1 hour')
+        """),
+        {"user_id": user.id, "email": user.email, "token_hash": reset_token_hash},
+    )
+    await db.commit()
+
+    await send_password_reset_email(user.email, reset_token)
+
+    return {"message": "Password reset email sent"}

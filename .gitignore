@@ -1,0 +1,24 @@
+# Secrets, except the example
+.env
+.env.*
+!.env.example
+
+# Environments
+.venv/
+
+# Generated files and caches
+backend/app/ai/kb/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.log
+.DS_Store
+
+# Frontend dependencies and builds, when added
+node_modules/
+.next/
+dist/
