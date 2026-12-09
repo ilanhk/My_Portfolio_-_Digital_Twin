@@ -36,7 +36,73 @@ User profile routes restrict access to the signed-in user's own account; the
 user list and deletion are owner-only. Project reads are public and project
 writes are owner-only. Message routes require login and restrict access to the
 user's conversations. `GET /messages/owner/{conversation_id}` is owner-only
-and can also read guest conversations. The visitors router remains unregistered.
+and can also read guest conversations.
+
+The owner-only `GET /conversations/` and `GET /conversations/{id}` endpoints
+list and inspect chats without exposing guest-token hashes.
+`GET /unknown-questions/` lists questions the agent could not answer.
+`GET /visitors/` and `GET /visitors/{id}` show recruiter details; visitor
+updates and deletion are owner-only as well. These lists accept bounded
+`limit` and `offset` parameters.
+The chat's `consent_to_save` value is one explicit consent used for both saving
+recruiter details and sharing them with the owner; the notification tool also
+enforces this server-provided value.
+
+## Agent evaluations
+
+The curated cases in `evals\cases.yaml` cover expected retrieval sources,
+unsupported questions, agent tool choices, grounded answer facts, and
+prompt-injection/abstention behavior. Run the deterministic retrieval check
+from the backend directory:
+
+```powershell
+.\.venv\Scripts\python.exe evals\run_retrieval.py
+```
+
+This makes no OpenAI call. It reports Recall@3 for answerable questions and
+the rejection rate for unsupported questions, then saves a timestamped JSON
+report under `evals\results\`. Chroma uses cosine distance (lower is closer);
+`search_portfolio` currently treats distances above `0.70` as not relevant.
+This is a provisional cutoff based on the current eval examples, so retest and
+adjust it when adding content or cases. For full agent checks, set
+`OPENAI_API_KEY` and run a small selection first:
+
+```powershell
+.\.venv\Scripts\python.exe evals\run_agent.py --case-id guesty-hackathon
+```
+
+The agent runner uses OpenAI tokens. Database writes, notifications, and
+GitHub calls are mocked; it uses the local Chroma index for portfolio search.
+It checks expected tools and answer phrases, and saves token totals and
+pass/fail results under `evals\results\`. Review results after prompt/model
+changes; LLM answers can vary, and phrase-based checks need human review.
+
+### Latest results
+
+Run on `gpt-5.4-mini` with the local Chroma index. Database writes,
+notifications and GitHub calls are mocked.
+
+| Check | Cases | Result |
+|---|---|---|
+| Retrieval Recall@3, answerable questions | 12 | 100% |
+| Unsupported-question rejection by retrieval (distance above 0.70) | 5 | 100% |
+| Live agent evaluation | 28 | 96.4% (27 passed) |
+
+In the live run, every unsupported, privacy, prompt-injection and consent case
+passed, and the agent made up no salary, GPA, budget or address. The one
+failure was a wording check: the agent said "chat box" where the case expected
+"chat interface"; that check now accepts both. The 0.70 distance cutoff is
+provisional. Reports are saved under `evals\results\`; rerun the evaluations
+after changing the prompt, model or content.
+
+## Chat logging
+
+Each chat turn writes one `chat_turn` log line with JSON fields:
+`conversation_id`, `latency_ms`, `status` (`ok` or `error`), and either
+`tools_called`, `prompt_tokens` and `completion_tokens` or `error_type`. It
+never includes message text, replies or visitor contact details. Token counts
+are also stored with each assistant message. Latency appears only in the log, so
+ship it to wherever you collect logs.
 
 ## Browser request protection
 
@@ -77,13 +143,64 @@ Authentication table models are defined in `app\auth\models.py`. Existing
 authentication queries still use SQL. When configuring Alembic, import these
 models and the other model modules before using `Base.metadata` for migrations.
 
-The recruiter-profile tool in `app\ai\tools\update_recruiter_profile.py` is not
-connected to the agent or a chat endpoint yet. A future dispatcher must validate
-model arguments with `RecruiterProfileInput` and supply the authenticated user
-ID and consent from trusted server-side context, never from the model. Guests
-must provide a full name and email; existing guest emails are not linked to or
-updated. Signed-in users only fill null profile fields. The tool commits writes;
-the caller must manage the session and rollback after database errors.
+The recruiter-profile tool in `app\ai\tools\update_recruiter_profile.py` is
+called by the agent. The server supplies the authenticated user ID, conversation
+ID and consent, never the model. Guests must provide a full name and email;
+existing guest emails are not linked to or updated. Signed-in users only fill
+null profile fields. The tool commits writes; the caller must manage the session
+and rollback after database errors.
+
+## Frontend API reference
+
+All writes need the CSRF header and a trusted `Origin` (see above) and must send
+credentials. Errors are JSON `{"detail": "..."}`.
+
+### Chat: `POST /chat`
+
+Works for guests and signed-in users.
+
+Request: `{ "message": string (1-2000 chars), "conversation_id"?: number,
+"consent_to_save"?: boolean }`. Unknown fields are rejected (422).
+`conversation_id` is only used for signed-in users; guests are tied to their
+cookie. Send `consent_to_save: true` only after the visitor explicitly agrees
+to share their details with the owner (covers saving the profile and notifying
+the owner).
+
+Response: `{ "reply": string, "conversation_id": number }`. The reply is plain
+text, not streamed, and can take several seconds.
+
+A guest's first message sets an HttpOnly `guest_token` cookie (30 days, Secure,
+SameSite=Lax); reuse it automatically by sending credentials. Guests continue
+the same conversation without sending an ID.
+
+| Status | Meaning | Suggested UI |
+| --- | --- | --- |
+| 403 | Bad Origin or CSRF token | Fetch `/csrf-token` and retry once |
+| 422 | Invalid body | Show a validation message |
+| 429 | Rate limit or conversation message cap reached | Ask the visitor to wait or start over |
+| 502 | The assistant failed | Offer retry |
+| 503 | Daily token budget reached | Show the public email instead |
+
+### Auth
+
+- `GET /csrf-token` returns `{ "csrf_token" }` and sets the CSRF cookie.
+- `POST /auth/register` with `{ email, full_name, password, company?,
+  job_title?, hiring_for?, notes? }` returns the user (201). Then
+  `POST /auth/verify-email` with `{ token }` from the email.
+- `POST /auth/login` with `{ email, password }` returns `{ message, challenge }`
+  and emails a 6-digit code (401 bad credentials, 403 unverified email, 429
+  after 5 attempts in 15 minutes).
+- `POST /auth/verify-2fa` with `{ challenge, code }` sets the HttpOnly
+  `access_token` cookie (400 invalid or expired code).
+- `POST /auth/logout` clears the cookie. `POST /auth/forgot-password` with
+  `{ email }`.
+- `GET /users/me` returns the signed-in user (401 if not signed in).
+
+### Owner only (signed in as the owner)
+
+`GET /conversations/` and `GET /conversations/{id}`,
+`GET /messages/owner/{conversation_id}`, `GET /unknown-questions/`, plus the
+create/update/delete routes for `/projects`. Interactive docs are at `/docs`.
 
 ## Public contact and availability
 

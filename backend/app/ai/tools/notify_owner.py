@@ -64,10 +64,11 @@ NOTIFY_OWNER_TOOL = {
         "name": "notify_owner",
         "description": (
             "Notify the owner when a visitor explicitly wants an interview "
-            "or conversation and agrees to have their details shared. "
+            "or conversation and agrees to have their details saved and shared. "
             "Include only details the visitor actually provided. Ask for the "
             "recruiter's name, job title, job description, and at least one "
-            "contact method before calling."
+            "contact method before calling. The server requires the visitor's "
+            "single explicit consent for saving and sharing."
         ),
         "parameters": {
             "type": "object",

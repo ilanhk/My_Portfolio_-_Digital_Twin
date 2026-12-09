@@ -5,9 +5,11 @@
 
 # Environments
 .venv/
+.vscode/
 
 # Generated files and caches
 backend/app/ai/kb/
+backend/evals/results/
 __pycache__/
 *.pyc
 .pytest_cache/

@@ -1,4 +1,6 @@
+import json
 import logging
+import time
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from sqlalchemy import func, select
@@ -23,6 +25,16 @@ from app.users.models import User
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/chat", tags=["chat"])
+
+
+def log_chat_turn(conversation_id: int, started: float, **fields) -> None:
+    """One structured line per turn. Never include message text or contact details."""
+    record = {
+        "conversation_id": conversation_id,
+        "latency_ms": round((time.perf_counter() - started) * 1000),
+        **fields,
+    }
+    logger.info("chat_turn %s", json.dumps(record))
 
 
 @router.post("", response_model=ChatResponse)
@@ -79,10 +91,14 @@ async def send_message(
         user_id=user_id,
         consent_to_save=body.consent_to_save,
     )
+    started = time.perf_counter()
     try:
         result = await chat(body.message, history, ctx)
-    except Exception:
+    except Exception as error:
         logger.exception("Chat failed")
+        log_chat_turn(
+            conversation.id, started, status="error", error_type=type(error).__name__
+        )
         await db.rollback()
         raise HTTPException(status_code=502, detail="The assistant failed to respond")
 
@@ -96,5 +112,13 @@ async def send_message(
         )
     )
     await db.commit()
+    log_chat_turn(
+        conversation.id,
+        started,
+        status="ok",
+        tools_called=result.tools_called,
+        prompt_tokens=result.prompt_tokens,
+        completion_tokens=result.completion_tokens,
+    )
 
     return ChatResponse(reply=result.reply, conversation_id=conversation.id)

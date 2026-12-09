@@ -1,3 +1,4 @@
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -106,6 +107,56 @@ class SendMessageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([message.role for message in messages], ["user", "assistant"])
         self.assertTrue(all(isinstance(message, Message) for message in messages))
         self.assertEqual(db.commit.await_count, 2)
+
+    async def test_daily_token_budget_returns_503_before_any_work(self):
+        from app.ai.config import DAILY_TOKEN_LIMIT
+        from app.chat.chat import send_message
+
+        request = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"))
+        agent_call = AsyncMock()
+        get_conv = AsyncMock()
+        with patch("app.chat.chat.check_rate_limit"), patch(
+            "app.chat.chat.tokens_used_today", new=AsyncMock(return_value=DAILY_TOKEN_LIMIT)
+        ), patch("app.chat.chat.get_conversation", new=get_conv), patch(
+            "app.chat.chat.chat", new=agent_call
+        ):
+            with self.assertRaises(HTTPException) as caught:
+                await send_message(
+                    ChatRequest(message="Hi"), request, Response(), Mock(), None, None
+                )
+
+        self.assertEqual(caught.exception.status_code, 503)
+        get_conv.assert_not_awaited()
+        agent_call.assert_not_awaited()
+
+    async def test_turn_log_has_metrics_but_never_message_text(self):
+        from app.ai.context import ChatResult
+        from app.chat.chat import send_message
+
+        db = Mock()
+        db.commit = AsyncMock()
+        request = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"))
+        secret = "my email is recruiter@example.com"
+        result = ChatResult("Reply text", 10, 5, ["search_portfolio"])
+        with patch("app.chat.chat.check_rate_limit"), patch(
+            "app.chat.chat.tokens_used_today", new=AsyncMock(return_value=0)
+        ), patch(
+            "app.chat.chat.get_conversation",
+            new=AsyncMock(return_value=(SimpleNamespace(id=7), True)),
+        ), patch("app.chat.chat.chat", new=AsyncMock(return_value=result)):
+            with self.assertLogs("app.chat.chat", level="INFO") as logs:
+                await send_message(
+                    ChatRequest(message=secret), request, Response(), db, None, None
+                )
+
+        line = next(record.getMessage() for record in logs.records if "chat_turn" in record.getMessage())
+        data = json.loads(line.split("chat_turn ", 1)[1])
+        self.assertEqual(data["conversation_id"], 7)
+        self.assertEqual(data["tools_called"], ["search_portfolio"])
+        self.assertEqual((data["prompt_tokens"], data["completion_tokens"]), (10, 5))
+        self.assertIn("latency_ms", data)
+        self.assertNotIn("recruiter@example.com", line)
+        self.assertNotIn("Reply text", line)
 
 
 if __name__ == "__main__":

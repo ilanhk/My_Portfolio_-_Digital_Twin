@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,3 +18,4 @@ class ChatResult:
     reply: str
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    tools_called: list[str] = field(default_factory=list)

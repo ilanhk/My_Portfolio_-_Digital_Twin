@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 # Replace these with your actual GitHub username and repositories.
 GITHUB_OWNER = "ilanhk"
 ALLOWED_REPOS = {
-    "my-digital-twin", 
+    "My_Portfolio_-_Digital_Twin", 
     "MyBuisness-Template",
     "MERN_Ecommerce_Template",
     "Lt_Commander_Data-_Agent-SDK_OpenAI",

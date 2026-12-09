@@ -8,7 +8,7 @@ class ChatRequest(BaseModel):
 
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
     conversation_id: int | None = None  # signed-in users only
-    # Set by a checkbox or button in the UI, never by the model
+    # One explicit app-provided consent covers saving and sharing details.
     consent_to_save: bool = False
 
 

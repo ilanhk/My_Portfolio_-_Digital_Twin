@@ -26,6 +26,7 @@ async def chat(message: str, history: list[dict], ctx: ToolContext) -> ChatResul
 
     prompt_tokens = 0
     completion_tokens = 0
+    tools_called: list[str] = []
 
     for _ in range(MAX_TOOL_ITERATIONS + 1):
         response = await openai.chat.completions.create(
@@ -40,13 +41,17 @@ async def chat(message: str, history: list[dict], ctx: ToolContext) -> ChatResul
 
         choice = response.choices[0]
         if choice.finish_reason != "tool_calls":
-            return ChatResult(choice.message.content or "", prompt_tokens, completion_tokens)
+            return ChatResult(
+                choice.message.content or "", prompt_tokens, completion_tokens, tools_called
+            )
 
         messages.append(choice.message)
+        tools_called.extend(call.function.name for call in choice.message.tool_calls)
         messages.extend(await handle_tool_calls(choice.message.tool_calls, ctx))
 
     return ChatResult(
         "Sorry, I couldn't finish that request. Please try again.",
         prompt_tokens,
         completion_tokens,
+        tools_called,
     )

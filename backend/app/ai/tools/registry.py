@@ -53,6 +53,11 @@ async def _get_availability_or_contact(ctx: ToolContext, args: AvailabilityOrCon
 
 
 async def _notify_owner(ctx: ToolContext, args: NotifyOwnerInput) -> dict:
+    if not ctx.consent_to_save:
+        return {
+            "sent": False,
+            "error": "Consent to save and share recruiter details is required",
+        }
     return await notify_owner(ctx.db, ctx.conversation_id, args)
 
 

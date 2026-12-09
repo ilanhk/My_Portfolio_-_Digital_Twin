@@ -9,3 +9,8 @@ resend[async]
 PyJWT
 email-validator
 pypdf
+openai
+chromadb
+python-frontmatter
+requests
+PyYAML

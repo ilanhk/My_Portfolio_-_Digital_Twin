@@ -1,44 +1,75 @@
-from app.database import get_db
-from app.visitors.models import Visitor
-from app.visitors.schemas import VisitorCreate, VisitorUpdate
-from sqlalchemy import text
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fastapi import APIRouter, Depends, HTTPException
+from app.auth.dependencies import get_owner
+from app.database import get_db
+from app.visitors.models import Visitor
+from app.visitors.schemas import VisitorUpdate
 
 router = APIRouter(
-  prefix="/visitors",
-  tags=["visitors"],
+    prefix="/visitors",
+    tags=["visitors"],
+    dependencies=[Depends(get_owner)],
 )
 
-# Create visitor
-@router.post("/")
-async def create_visitor(request: VisitorCreate, db: AsyncSession = Depends(get_db)):
-    new_visitor = Visitor(name=request.full_name, email=request.email)
-    db.add(new_visitor)
-    await db.commit()
-    await db.refresh(new_visitor)
-    return new_visitor
 
-# Get all visitors
 @router.get("/")
-async def get_all_visitors(db: AsyncSession = Depends(get_db)):
-    result = await db.execute(text("SELECT * FROM visitors"))
-    visitors = result.fetchall()
-    return visitors
+async def list_visitors(
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(Visitor)
+        .order_by(Visitor.created_at.desc(), Visitor.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    return [
+        {
+            "id": visitor.id,
+            "full_name": visitor.full_name,
+            "email": visitor.email,
+            "phone_number": visitor.phone_number,
+            "company": visitor.company,
+            "job_title": visitor.job_title,
+            "hiring_for": visitor.hiring_for,
+            "job_description": visitor.job_description,
+            "notes": visitor.notes,
+            "created_at": visitor.created_at,
+            "updated_at": visitor.updated_at,
+        }
+        for visitor in result.scalars().all()
+    ]
 
-# Get visitor by ID
+
 @router.get("/{visitor_id}")
 async def get_visitor(visitor_id: int, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(text("SELECT * FROM visitors WHERE id = :id"), {"id": visitor_id})
-    visitor = result.fetchone()
-    if not visitor:
+    visitor = await db.get(Visitor, visitor_id)
+    if visitor is None:
         raise HTTPException(status_code=404, detail="Visitor not found")
-    return visitor
+    return {
+        "id": visitor.id,
+        "full_name": visitor.full_name,
+        "email": visitor.email,
+        "phone_number": visitor.phone_number,
+        "company": visitor.company,
+        "job_title": visitor.job_title,
+        "hiring_for": visitor.hiring_for,
+        "job_description": visitor.job_description,
+        "notes": visitor.notes,
+        "created_at": visitor.created_at,
+        "updated_at": visitor.updated_at,
+    }
 
-# Update visitor
+
 @router.put("/{visitor_id}")
-async def update_visitor(visitor_id: int, request: VisitorUpdate, db: AsyncSession = Depends(get_db)):
+async def update_visitor(
+    visitor_id: int,
+    request: VisitorUpdate,
+    db: AsyncSession = Depends(get_db),
+):
     visitor = await db.get(Visitor, visitor_id)
     if visitor is None:
         raise HTTPException(status_code=404, detail="Visitor not found")
@@ -47,13 +78,11 @@ async def update_visitor(visitor_id: int, request: VisitorUpdate, db: AsyncSessi
     await db.commit()
     return {"message": f"Visitor {visitor_id} updated"}
 
-# Delete visitor
-@router.delete("/{visitor_id}")
+
+@router.delete("/{visitor_id}", status_code=204)
 async def delete_visitor(visitor_id: int, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(text("SELECT * FROM visitors WHERE id = :id"), {"id": visitor_id})
-    visitor = result.fetchone()
-    if not visitor:
+    visitor = await db.get(Visitor, visitor_id)
+    if visitor is None:
         raise HTTPException(status_code=404, detail="Visitor not found")
-    await db.execute(text("DELETE FROM visitors WHERE id = :id"), {"id": visitor_id})
+    await db.delete(visitor)
     await db.commit()
-    return {"message": f"Visitor {visitor_id} deleted"}
