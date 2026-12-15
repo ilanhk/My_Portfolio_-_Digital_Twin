@@ -88,6 +88,31 @@ class RouteAuthorizationTests(unittest.TestCase):
         self.assertNotIn("password_hash", query)
         self.assertNotIn("select *", query)
 
+    def test_current_user_includes_role(self):
+        for role in ("owner", "user", None):
+            with self.subTest(role=role):
+                self.login(user(1, role))
+                response = self.client.get("/users/me")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["role"], role)
+
+    def test_project_reads_serialize_database_rows(self):
+        from sqlalchemy import text
+
+        engine = create_engine("sqlite://")
+        try:
+            with engine.connect() as connection:
+                row = connection.execute(text(
+                    "SELECT 1 AS id, 'Project' AS title, NULL AS image_id, "
+                    "NULL AS image_url, NULL AS image_alt_text, NULL AS image_sort_order"
+                )).first()
+            self.result(first=row, rows=[row])
+            project = {"id": 1, "title": "Project", "images": []}
+            self.assertEqual(self.client.get("/projects/").json(), [project])
+            self.assertEqual(self.client.get("/projects/1").json(), project)
+        finally:
+            engine.dispose()
+
     def test_message_queries_are_scoped_to_logged_in_user(self):
         self.login(user(1))
         for method, path, body in (
@@ -124,6 +149,58 @@ class RouteAuthorizationTests(unittest.TestCase):
         self.assertEqual(self.client.get("/messages/owner/8").status_code, 200)
         self.assertEqual(self.db.execute.await_args.args[1], {"conversation_id": 8})
         self.assertEqual(self.client.delete("/projects/1/images/1").status_code, 404)
+
+
+class ProjectImageReadTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine(
+            "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
+        )
+        self.connection = self.engine.connect()
+        for statement in (
+            "CREATE TABLE projects (id INTEGER PRIMARY KEY, title TEXT)",
+            "CREATE TABLE project_images (id INTEGER PRIMARY KEY, project_id INTEGER, "
+            "image_url TEXT, alt_text TEXT, sort_order INTEGER)",
+            "INSERT INTO projects VALUES (1, 'First'), (2, 'Empty'), (3, 'Other')",
+            "INSERT INTO project_images VALUES "
+            "(9, 1, 'third.jpg', 'Third', 2), "
+            "(5, 1, 'second.jpg', NULL, 1), "
+            "(2, 1, 'first.jpg', 'First', 1), "
+            "(8, 3, 'other.jpg', 'Other', 0)",
+        ):
+            self.connection.exec_driver_sql(statement)
+        self.connection.commit()
+        connection = self.connection
+
+        class Database:
+            async def execute(self, query, params=None):
+                return connection.execute(query, params or {})
+
+        self.app = FastAPI()
+        self.app.include_router(projects.router)
+        self.app.dependency_overrides[get_db] = lambda: Database()
+        self.client = TestClient(self.app)
+
+    def tearDown(self):
+        self.client.close()
+        self.connection.close()
+        self.engine.dispose()
+
+    def test_list_and_detail_include_ordered_images(self):
+        expected = [
+            {"id": 2, "image_url": "first.jpg", "alt_text": "First", "sort_order": 1},
+            {"id": 5, "image_url": "second.jpg", "alt_text": None, "sort_order": 1},
+            {"id": 9, "image_url": "third.jpg", "alt_text": "Third", "sort_order": 2},
+        ]
+        response = self.client.get("/projects/")
+        self.assertEqual(response.status_code, 200)
+        by_id = {project["id"]: project for project in response.json()}
+        self.assertEqual(by_id[1]["images"], expected)
+        self.assertEqual(by_id[2]["images"], [])
+        self.assertEqual([image["id"] for image in by_id[3]["images"]], [8])
+        self.assertEqual(self.client.get("/projects/1").json(), by_id[1])
+        self.assertEqual(self.client.get("/projects/2").json(), by_id[2])
+        self.assertEqual(self.client.get("/projects/999").status_code, 404)
 
 
 class MessageIsolationTests(unittest.TestCase):

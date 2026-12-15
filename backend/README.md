@@ -38,6 +38,11 @@ writes are owner-only. Message routes require login and restrict access to the
 user's conversations. `GET /messages/owner/{conversation_id}` is owner-only
 and can also read guest conversations.
 
+`GET /projects/` and `GET /projects/{id}` include an `images` array for each
+project. Each image contains `id`, `image_url`, nullable `alt_text`, and
+`sort_order`; images are ordered by `sort_order` and then `id`. Projects with
+no images return an empty array.
+
 The owner-only `GET /conversations/` and `GET /conversations/{id}` endpoints
 list and inspect chats without exposing guest-token hashes.
 `GET /unknown-questions/` lists questions the agent could not answer.
@@ -194,7 +199,7 @@ the same conversation without sending an ID.
   `access_token` cookie (400 invalid or expired code).
 - `POST /auth/logout` clears the cookie. `POST /auth/forgot-password` with
   `{ email }`.
-- `GET /users/me` returns the signed-in user (401 if not signed in).
+- `GET /users/me` returns the signed-in user, including their nullable `role` (401 if not signed in). Owner-only access is enforced by the backend.
 
 ### Owner only (signed in as the owner)
 

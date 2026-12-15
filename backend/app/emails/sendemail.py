@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 resend.api_key = os.environ["RESEND_API_KEY"]
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
 
 
 
@@ -26,7 +27,7 @@ async def send_email(recipient: str, subject: str, body: str) -> str:
 # Send Email Verification Email
 async def send_email_verification_email(recipient: str, token: str) -> str:
     subject = "Ilan Lieberman Digital Twin - Email Verification"
-    body = f"Click the link to verify your email: https://example.com/verify-email?token={token}"
+    body = f"Click the link to verify your email: {FRONTEND_URL}/email-verified?token={token}"
     return await send_email(recipient, subject, body)
 
 # Send 2FA Email
@@ -38,6 +39,6 @@ async def send_2fa_email(recipient: str, code: str) -> str:
 # Send Password Reset Email
 async def send_password_reset_email(recipient: str, token: str) -> str:
     subject = "Ilan Lieberman Digital Twin - Password Reset Request"
-    body = f"Click the link to reset your password: https://example.com/reset-password?token={token}"
+    body = f"Click the link to reset your password: {FRONTEND_URL}/reset-password?token={token}"
     return await send_email(recipient, subject, body)
 

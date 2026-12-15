@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 from app.database import get_db
 from app.users.models import User
-from app.auth.schemas import RegisterRequest, VerifyEmailRequest, LoginRequest, Verify2FARequest, ForgotPasswordRequest, TokenResponse
+from app.auth.schemas import RegisterRequest, VerifyEmailRequest, LoginRequest, Verify2FARequest, ForgotPasswordRequest, ResendVerificationRequest, ResetPasswordRequest, TokenResponse
 from app.users.schemas import UserResponse
 from app.auth.utils.security import password_hasher, generate_email_verification_token, generate_2fa_code, SECRET_KEY, ALGORITHM, ACCESS_TOKEN_EXPIRE_MINUTES
 from app.emails.sendemail import send_email_verification_email, send_password_reset_email, send_2fa_email
@@ -68,6 +68,7 @@ async def register(request: RegisterRequest, db: AsyncSession = Depends(get_db))
         job_title=user.job_title,
         hiring_for=user.hiring_for,
         notes=user.notes,
+        role=user.role,
     )
 
 
@@ -109,6 +110,48 @@ async def verify_email(
 
     await db.commit()
     return {"message": "Email verified"}
+
+
+@router.post("/resend-verification")
+async def resend_verification(request: ResendVerificationRequest, db: AsyncSession = Depends(get_db)):
+    message = {"message": "If the account exists and is not verified, a new verification email was sent"}
+
+    result = await db.execute(
+        text("SELECT id, email FROM users WHERE email = :email AND NOT email_verified"),
+        {"email": request.email},
+    )
+    user = result.first()
+    if user is None:
+        return message
+
+    # Tokens last an hour, so one with more than 59 minutes left was created in the last minute
+    recent = await db.execute(
+        text("""
+            SELECT 1 FROM verification_tokens
+            WHERE user_id = :user_id AND purpose = 'verify_email'
+              AND expires_at > CURRENT_TIMESTAMP + INTERVAL '59 minutes'
+        """),
+        {"user_id": user.id},
+    )
+    if recent.first() is not None:
+        raise HTTPException(status_code=429, detail="Please wait a minute before requesting another email")
+
+    token = generate_email_verification_token()
+    await db.execute(
+        text("DELETE FROM verification_tokens WHERE user_id = :user_id AND purpose = 'verify_email'"),
+        {"user_id": user.id},
+    )
+    await db.execute(
+        text("""
+            INSERT INTO verification_tokens (user_id, email, purpose, token_hash, expires_at)
+            VALUES (:user_id, :email, 'verify_email', :token_hash, CURRENT_TIMESTAMP + INTERVAL '1 hour')
+        """),
+        {"user_id": user.id, "email": user.email, "token_hash": hashlib.sha256(token.encode()).hexdigest()},
+    )
+    await db.commit()
+
+    await send_email_verification_email(user.email, token)
+    return message
 
 
 # Login
@@ -266,3 +309,39 @@ async def forgot_password(request: ForgotPasswordRequest, db: AsyncSession = Dep
     await send_password_reset_email(user.email, reset_token)
 
     return {"message": "Password reset email sent"}
+
+
+@router.post("/reset-password")
+async def reset_password(request: ResetPasswordRequest, db: AsyncSession = Depends(get_db)):
+    token_hash = hashlib.sha256(request.token.encode()).hexdigest()
+    password_hash = await run_in_threadpool(password_hasher.hash, request.password)
+
+    result = await db.execute(
+        text("""
+            DELETE FROM verification_tokens
+            WHERE token_hash = :token_hash
+              AND purpose = 'reset_password'
+              AND expires_at > CURRENT_TIMESTAMP
+            RETURNING user_id, email
+        """),
+        {"token_hash": token_hash},
+    )
+    reset = result.first()
+    if reset is None:
+        await db.rollback()
+        raise HTTPException(status_code=400, detail="Invalid or expired token")
+
+    result = await db.execute(
+        text("""
+            UPDATE users SET password_hash = :password_hash
+            WHERE id = :user_id AND email = :email
+            RETURNING id
+        """),
+        {"password_hash": password_hash, "user_id": reset.user_id, "email": reset.email},
+    )
+    if result.first() is None:
+        await db.rollback()
+        raise HTTPException(status_code=400, detail="Invalid or expired token")
+
+    await db.commit()
+    return {"message": "Password reset"}

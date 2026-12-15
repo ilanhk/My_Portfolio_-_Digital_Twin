@@ -1,0 +1,24 @@
+{
+  "name": "my-digital-twin",
+  "version": "1.0.0",
+  "description": "An AI-powered digital twin that answers questions about my experience,\r projects, and skills. It uses FastAPI, PostgreSQL, retrieval-augmented\r generation (RAG), and tool calling to provide grounded responses.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "concurrently \"cd backend && .venv\\Scripts\\python.exe -m uvicorn app.main:app --loop app.loop:new_event_loop --reload\" \"npm --prefix frontend run dev\""
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ilanhk/My_Portfolio_-_Digital_Twin.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/ilanhk/My_Portfolio_-_Digital_Twin/issues"
+  },
+  "homepage": "https://github.com/ilanhk/My_Portfolio_-_Digital_Twin#readme",
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

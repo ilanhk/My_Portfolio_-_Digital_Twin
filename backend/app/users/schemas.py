@@ -9,6 +9,7 @@ class UserResponse(BaseModel):
     job_title: str | None
     hiring_for: str | None
     notes: str | None
+    role: str | None
 
 
 class UserUpdate(BaseModel):

@@ -17,7 +17,7 @@ class RegistrationTests(unittest.IsolatedAsyncioTestCase):
         request = RegisterRequest(
             email="recruiter@example.invalid",
             full_name="Recruiter",
-            password="example-password",
+            password="Example-password1",
             company="Example",
         )
 
@@ -44,7 +44,7 @@ class RegistrationTests(unittest.IsolatedAsyncioTestCase):
         request = RegisterRequest(
             email="recruiter@example.invalid",
             full_name="Recruiter",
-            password="example-password",
+            password="Example-password1",
         )
 
         with self.assertRaises(HTTPException) as caught:
@@ -61,7 +61,7 @@ class RegistrationTests(unittest.IsolatedAsyncioTestCase):
         request = RegisterRequest(
             email="recruiter@example.invalid",
             full_name="Recruiter",
-            password="example-password",
+            password="Example-password1",
         )
 
         with self.assertRaises(IntegrityError):

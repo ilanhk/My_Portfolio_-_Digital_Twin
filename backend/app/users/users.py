@@ -17,7 +17,7 @@ router = APIRouter(
 @router.get("/", dependencies=[Depends(get_owner)])
 async def get_all_users(db: AsyncSession = Depends(get_db)):
     result = await db.execute(
-        text("SELECT id, email, full_name, company, job_title, hiring_for, notes FROM users")
+        text("SELECT id, email, full_name, company, job_title, hiring_for, notes, role FROM users")
     )
     return [row._mapping for row in result.fetchall()]
   
@@ -34,7 +34,7 @@ async def get_user_by_id(user_id: int, current_user=Depends(get_current_user), d
         raise HTTPException(status_code=404, detail="User not found")
     result = await db.execute(
         text("""
-            SELECT id, email, full_name, company, job_title, hiring_for, notes
+            SELECT id, email, full_name, company, job_title, hiring_for, notes, role
             FROM users
             WHERE id = :user_id
         """),

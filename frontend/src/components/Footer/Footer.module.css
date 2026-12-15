@@ -1,0 +1,26 @@
+.footer.footer {
+  margin-top: auto;
+  padding: 2rem 0;
+  flex-shrink: 0;
+}
+
+.links.links {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1.5rem;
+}
+
+.social {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1.5rem;
+  margin-top: 1rem;
+}
+
+.copyright.copyright {
+  margin-top: 1rem;
+  text-align: center;
+}
