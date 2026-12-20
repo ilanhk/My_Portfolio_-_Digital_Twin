@@ -1,0 +1,32 @@
+.container {
+  max-width: 700px;
+}
+
+.error {
+  color: #b3261e;
+}
+
+.images {
+  margin-top: 2rem;
+}
+
+.imageList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+}
+
+.imageItem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.imageItem img {
+  width: 150px;
+  height: 100px;
+  object-fit: cover;
+}

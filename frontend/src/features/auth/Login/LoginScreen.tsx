@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
+import type { SubmitEvent } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import {
   useLogin,
+  useClearLoginChallenge,
+  useResend2FA,
   useSelectAuthChallenge,
   useVerify2FA,
 } from '../state/authHooks'
@@ -18,15 +20,20 @@ export default function LoginScreen() {
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [message, setMessage] = useState('')
 
   const challenge = useSelectAuthChallenge()
   const login = useLogin()
   const verify2FA = useVerify2FA()
+  const resend2FA = useResend2FA()
+  const clearLoginChallenge = useClearLoginChallenge()
   const navigate = useNavigate()
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (loading) return
     setError('')
+    setMessage('')
     setLoading(true)
 
     try {
@@ -42,6 +49,26 @@ export default function LoginScreen() {
         err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
           ? err.message
           : 'Something went wrong. Please try again.',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleResend() {
+    if (!challenge || loading) return
+    setError('')
+    setMessage('')
+    setLoading(true)
+    try {
+      const result = await resend2FA(challenge).unwrap()
+      setCode('')
+      setMessage(result.message)
+    } catch (err) {
+      setError(
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Could not resend code. Please try again.',
       )
     } finally {
       setLoading(false)
@@ -70,17 +97,27 @@ export default function LoginScreen() {
           />
         </>
       ) : (
-        <TextField
-          label="Code sent to your email"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          autoComplete="one-time-code"
-          slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '[0-9]{6}' } }}
-          required
-        />
+        <>
+          <TextField
+            label="Code sent to your email"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            autoComplete="one-time-code"
+            slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '[0-9]{6}' } }}
+            required
+          />
+          <p>Didn't receive the email? <Button type="button" onClick={handleResend} disabled={loading}>Resend code</Button></p>
+          <Button type="button" disabled={loading} onClick={() => {
+            clearLoginChallenge()
+            setCode('')
+            setError('')
+            setMessage('')
+          }}>Back to login</Button>
+        </>
       )}
 
       {error && <p role="alert">{error}</p>}
+      {message && <p role="status">{message}</p>}
       {error === 'Email not verified' && <ResendVerification email={email} />}
       <Button type="submit" variant="contained" color="primary" disabled={loading} className={styles.submit}>
         {loading ? 'Please wait...' : challenge ? 'Verify code' : 'Login'}

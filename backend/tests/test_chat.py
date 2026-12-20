@@ -73,6 +73,14 @@ class RateLimitTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 429)
 
 
+class DailyTokenUsageTests(unittest.IsolatedAsyncioTestCase):
+    async def test_daily_usage_includes_conversation_titles(self):
+        db = Mock()
+        db.scalar = AsyncMock(side_effect=[100, 25])
+        self.assertEqual(await limits_module.tokens_used_today(db), 125)
+        self.assertIn("title_generated_at", str(db.scalar.await_args_list[1].args[0]))
+
+
 class ChatRequestTests(unittest.TestCase):
     def test_rejects_unknown_and_oversized_input(self):
         from pydantic import ValidationError
@@ -103,6 +111,7 @@ class SendMessageTests(unittest.IsolatedAsyncioTestCase):
                 ChatRequest(message="Hi"), request, Response(), db, SimpleNamespace(id=1), None
             )
         self.assertEqual(result.reply, "Hello")
+        self.assertTrue(result.is_new)
         messages = [call.args[0] for call in db.add.call_args_list]
         self.assertEqual([message.role for message in messages], ["user", "assistant"])
         self.assertTrue(all(isinstance(message, Message) for message in messages))

@@ -1,12 +1,20 @@
 import { createAsyncThunk, createSlice, isAnyOf } from '@reduxjs/toolkit'
 import { request, write } from '../../../app/api'
+import { pageQuery } from '../../../app/pagination'
+import type { SearchPage } from '../../../app/pagination'
 import type { RootState } from '../../../app/store'
 import { getCurrentUser, logout, setCurrentUser, verify2FA } from '../../auth/state/authSlice'
 import type { User } from '../../auth/state/authSlice'
 
-export type UserUpdate = Partial<Pick<User, 'company' | 'job_title' | 'hiring_for' | 'notes'>>
+export type UserUpdate = Partial<Pick<User, 'full_name' | 'email' | 'company' | 'job_title' | 'hiring_for' | 'notes'>> & {
+  current_password?: string
+}
 
-export const getUsers = createAsyncThunk('users/list', () => request<User[]>('/users/'))
+export type UserPage = SearchPage
+
+export const getUsers = createAsyncThunk('users/list', (page: UserPage = {}) =>
+  request<User[]>(`/users/${pageQuery(page)}`),
+)
 export const getUser = createAsyncThunk('users/get', (id: number) => request<User>(`/users/${id}`))
 export const updateUser = createAsyncThunk<User, { id: number; body: UserUpdate }, { state: RootState }>(
   'users/update',
@@ -28,8 +36,12 @@ type UsersState = {
   status: 'idle' | 'loading' | 'succeeded' | 'failed'
   error: string | null
   activeRequests: Record<string, true>
+  revision: number
+  listRequest: { id: string; revision: number } | null
 }
-const initialState: UsersState = { items: [], selected: null, status: 'idle', error: null, activeRequests: {} }
+const initialState: UsersState = {
+  items: [], selected: null, status: 'idle', error: null, activeRequests: {}, revision: 0, listRequest: null,
+}
 
 const usersSlice = createSlice({
   name: 'users',
@@ -37,8 +49,13 @@ const usersSlice = createSlice({
   reducers: {},
   extraReducers: (builder) => {
     builder
+      .addCase(getUsers.pending, (state, action) => {
+        state.listRequest = { id: action.meta.requestId, revision: state.revision }
+      })
       .addCase(getUsers.fulfilled, (state, action) => {
-        if (state.activeRequests[action.meta.requestId]) state.items = action.payload
+        if (!state.activeRequests[action.meta.requestId]) return
+        if (state.listRequest?.id !== action.meta.requestId || state.listRequest.revision !== state.revision) return
+        state.items = action.payload
       })
       .addCase(getUser.fulfilled, (state, action) => {
         if (state.activeRequests[action.meta.requestId]) state.selected = action.payload
@@ -47,11 +64,13 @@ const usersSlice = createSlice({
         if (!state.activeRequests[action.meta.requestId]) return
         state.items = state.items.map((user) => user.id === action.payload.id ? action.payload : user)
         if (state.selected?.id === action.payload.id) state.selected = action.payload
+        state.revision++
       })
       .addCase(deleteUser.fulfilled, (state, action) => {
         if (!state.activeRequests[action.meta.requestId]) return
         state.items = state.items.filter((user) => user.id !== action.payload)
         if (state.selected?.id === action.payload) state.selected = null
+        state.revision++
       })
       .addCase(getCurrentUser.rejected, (_, action) => {
         if (action.payload === 'unauthenticated') return initialState

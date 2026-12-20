@@ -1,0 +1,44 @@
+.container {
+  width: calc(100% - 2rem);
+  max-width: 600px;
+  box-sizing: border-box;
+  margin: 3rem auto;
+  padding: 2rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  text-align: left;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.title {
+  margin: 0;
+}
+
+.content {
+  margin-top: 1.5rem;
+}
+
+.info dl {
+  margin: 0;
+}
+
+.info dt {
+  margin-top: 1rem;
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+.info dd {
+  margin: 0.25rem 0 0;
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}

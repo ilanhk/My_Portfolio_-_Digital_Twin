@@ -54,6 +54,11 @@ export async function write<T>(
   return request<T>(path, await writeOptions(method, body))
 }
 
+export async function upload<T>(path: string, body: FormData): Promise<T> {
+  const options = await writeOptions('POST')
+  return request<T>(path, { ...options, body })
+}
+
 export async function deleteNoContent(path: string): Promise<void> {
   const response = await fetchResponse(path, await writeOptions('DELETE'))
   if (response.status !== 204) throw new Error(`Expected no content (${response.status})`)

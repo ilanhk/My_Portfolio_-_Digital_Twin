@@ -26,29 +26,71 @@ challenge tables; apply it only once. Existing accounts start unverified.
 
 Login returns a short-lived `challenge`. Submit that and the emailed `code` to
 `POST /auth/verify-2fa` to receive an HttpOnly, Secure, SameSite=Strict cookie.
+`POST /auth/resend-2fa` accepts the active challenge and sends a new code;
+resends are limited to once per minute per email and do not reset the attempt
+limit or extend the challenge expiry.
 Secure cookies require HTTPS; use a local HTTPS setup for browser testing.
 Logout deletes the browser cookie but does not revoke a copied JWT. Login throttling is per
 email; add an edge/IP rate limit and monitoring before public deployment.
-Email verification requires a working frontend verification link and an email
-resend flow; both are not implemented yet.
+Email verification requires a working frontend verification link and email delivery.
 
 User profile routes restrict access to the signed-in user's own account; the
 user list and deletion are owner-only. Project reads are public and project
 writes are owner-only. Message routes require login and restrict access to the
 user's conversations. `GET /messages/owner/{conversation_id}` is owner-only
 and can also read guest conversations.
+Deleting a user also deletes their authentication tokens, login challenges,
+conversations, messages, and conversation-linked unknown questions and
+recruiter contacts in the same transaction.
+
+Apply `migrations\007_email_change.sql` before enabling profile email changes.
+An email change requires the current password and a verification link sent to
+the new address; the existing email remains active until the link is used.
 
 `GET /projects/` and `GET /projects/{id}` include an `images` array for each
 project. Each image contains `id`, `image_url`, nullable `alt_text`, and
 `sort_order`; images are ordered by `sort_order` and then `id`. Projects with
 no images return an empty array.
 
+Project image file uploads require a Cloudflare R2 bucket with public read
+access through a custom domain or public development URL. Configure
+`R2_ENDPOINT_URL`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+and `R2_PUBLIC_BASE_URL` (the HTTPS public bucket URL, without a trailing
+slash) in the backend environment. Keep credentials secret. The owner-only
+`POST /projects/{id}/images/upload` accepts one multipart `file` at a time:
+JPEG, PNG or WebP, up to 10 MB and 25 megapixels. The admin screen submits
+multiple selected files individually. Removing a database image or project
+does not currently delete its R2 object; clean up orphaned objects separately.
+
 The owner-only `GET /conversations/` and `GET /conversations/{id}` endpoints
 list and inspect chats without exposing guest-token hashes.
+Apply `migrations\009_conversation_visitors.sql` once before using the admin
+conversation viewer or chat. The owner-only conversation list accepts positive
+`conversation_id`, `user_id`, and `visitor_id` filters and `category` values
+`registered`, `visitor` (linked guest), or `other` (unlinked guest). Filters
+are combined before pagination. New guest visitor profiles are linked to the
+current conversation only when the application supplies consent; existing
+unlinked conversations are not matched retroactively. Deleting a visitor
+removes the link, not the conversation.
+Apply `migrations\008_conversation_titles.sql` once before using personal chat
+history. Signed-in users can list their own conversations at
+`GET /conversations/mine` and read their messages at
+`GET /conversations/mine/{id}/messages`. After a new chat's first response,
+`POST /conversations/mine/{id}/title` generates and saves a short AI title;
+the first message remains the title if generation fails. Title generation
+uses the configured OpenAI model, is rate-limited, and counts toward the daily
+token budget. Existing conversation titles remain unchanged.
 `GET /unknown-questions/` lists questions the agent could not answer.
+Owners can delete one with `DELETE /unknown-questions/{question_id}`.
 `GET /visitors/` and `GET /visitors/{id}` show recruiter details; visitor
-updates and deletion are owner-only as well. These lists accept bounded
-`limit` and `offset` parameters.
+updates and deletion are owner-only as well. The project, user, visitor,
+conversation and unknown-question lists return arrays and accept `limit`
+(default 50, maximum 100) and `offset` (default 0, nonnegative).
+Project pagination counts projects, not images.
+The user, visitor and unknown-question lists also accept `search` (a
+case-insensitive literal substring of the full name or question, up to 200
+characters) and `id` (an exact positive integer). Filters can be combined and
+are applied before pagination.
 The chat's `consent_to_save` value is one explicit consent used for both saving
 recruiter details and sharing them with the owner; the notification tool also
 enforces this server-provided value.

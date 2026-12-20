@@ -15,6 +15,21 @@ def notify_call(arguments):
 
 
 class NotifyOwnerConsentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_visitor_profile_uses_server_conversation_id(self):
+        context = ToolContext(db=Mock(), conversation_id=52, consent_to_save=True)
+        call = SimpleNamespace(
+            id="profile-1",
+            function=SimpleNamespace(
+                name="update_recruiter_profile",
+                arguments=json.dumps({"full_name": "Guest", "email": "guest@example.com"}),
+            ),
+        )
+        save = AsyncMock(return_value={"saved": True})
+        with patch("app.ai.tools.registry.update_recruiter_profile", save):
+            await handle_tool_calls([call], context)
+        self.assertEqual(save.await_args.kwargs["conversation_id"], 52)
+        self.assertTrue(save.await_args.kwargs["consent_to_save"])
+
     async def test_no_consent_blocks_notification(self):
         db = Mock()
         notify = AsyncMock(return_value={"sent": True})

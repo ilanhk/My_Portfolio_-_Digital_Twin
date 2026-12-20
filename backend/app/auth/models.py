@@ -10,7 +10,7 @@ class VerificationToken(Base):
     __tablename__ = "verification_tokens"
     __table_args__ = (
         CheckConstraint(
-            "purpose IN ('verify_email', 'reset_password')",
+            "purpose IN ('verify_email', 'reset_password', 'change_email')",
             name="verification_tokens_purpose_check",
         ),
     )

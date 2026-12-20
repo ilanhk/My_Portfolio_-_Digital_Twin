@@ -66,6 +66,10 @@ export const verify2FA = createAsyncThunk(
     post<MessageResponse>('/auth/verify-2fa', body),
 )
 
+export const resend2FA = createAsyncThunk('auth/resend2FA', (challenge: string) =>
+  post<MessageResponse>('/auth/resend-2fa', { challenge }),
+)
+
 export const getCurrentUser = createAsyncThunk<User, void, { rejectValue: 'unauthenticated' }>(
   'auth/getCurrentUser',
   async (_, { rejectWithValue }) => {
@@ -102,6 +106,9 @@ const authSlice = createSlice({
   name: 'auth',
   initialState,
   reducers: {
+    clearLoginChallenge: (state) => {
+      state.challenge = null
+    },
     setCurrentUser: (state, action: PayloadAction<User>) => {
       state.user = action.payload
       state.isAuthenticated = true
@@ -172,5 +179,5 @@ const authSlice = createSlice({
 
 export const authState = (state: RootState) => state.authReducer
 
-export const { setCurrentUser } = authSlice.actions
+export const { clearLoginChallenge, setCurrentUser } = authSlice.actions
 export default authSlice.reducer

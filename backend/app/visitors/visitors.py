@@ -18,10 +18,17 @@ router = APIRouter(
 async def list_visitors(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    search: str | None = Query(default=None, max_length=200),
+    id: int | None = Query(default=None, ge=1),
     db: AsyncSession = Depends(get_db),
 ):
+    query = select(Visitor)
+    if search:
+        query = query.where(Visitor.full_name.icontains(search, autoescape=True))
+    if id is not None:
+        query = query.where(Visitor.id == id)
     result = await db.execute(
-        select(Visitor)
+        query
         .order_by(Visitor.created_at.desc(), Visitor.id.desc())
         .limit(limit)
         .offset(offset)

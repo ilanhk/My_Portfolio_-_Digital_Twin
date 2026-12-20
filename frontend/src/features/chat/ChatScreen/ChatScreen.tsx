@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { SubmitEvent } from 'react'
+import { useDispatch, useSelector, useStore } from 'react-redux'
+import { useLocation, useNavigate } from 'react-router-dom'
 import IconButton from '@mui/material/IconButton'
 import SendIcon from '@mui/icons-material/Send'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import type { AppDispatch, RootState } from '../../../app/store'
+import { generateConversationTitle, loadConversations } from '../../conversations/state/conversationsSlice'
+import { loadConversationMessages, sendMessage as sendMessageAction } from '../state/chatSlice'
 import {
   useSelectChatMessages,
   useSelectChatStatus,
@@ -12,25 +17,71 @@ import {
 } from '../state/chatHooks'
 import styles from './ChatScreen.module.css'
 
-export default function ChatScreen() {
+export default function ChatScreen({ historyEnabled = false }: { historyEnabled?: boolean }) {
   const [text, setText] = useState('')
   const messagesRef = useRef<HTMLDivElement>(null)
   const messages = useSelectChatMessages()
   const status = useSelectChatStatus()
   const error = useSelectChatError()
   const sendMessage = useSendMessage()
+  const dispatch = useDispatch<AppDispatch>()
+  const store = useStore<RootState>()
+  const historyLoaded = useSelector((state: RootState) => state.chatReducer.historyLoaded)
+  const conversationId = useSelector((state: RootState) => state.chatReducer.conversationId)
+  const navigate = useNavigate()
+  const location = useLocation()
+  const locationKey = useRef(location.key)
+  const mounted = useRef(false)
+
+  useEffect(() => {
+    locationKey.current = location.key
+  }, [location.key])
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   useEffect(() => {
     const container = messagesRef.current
     if (container) container.scrollTop = container.scrollHeight
   }, [messages, status])
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!text.trim() || status === 'loading') return
+    if (!text.trim() || status === 'loading' || !historyLoaded) return
 
-    void sendMessage({ message: text.trim() })
+    const keyAtSubmit = location.key
+    const userAtSubmit = store.getState().authReducer.user?.id
+    const signedIn = store.getState().authReducer.isAuthenticated
+    const pending = sendMessage({ message: text.trim() })
     setText('')
+    const action = await pending
+    if (!signedIn) return
+    const auth = store.getState().authReducer
+    if (!auth.isAuthenticated || (userAtSubmit !== undefined && auth.user?.id !== userAtSubmit)) return
+    if (!sendMessageAction.fulfilled.match(action)) {
+      void dispatch(loadConversations(0))
+      return
+    }
+
+    if (historyEnabled && action.payload.is_new && mounted.current &&
+        locationKey.current === keyAtSubmit &&
+        store.getState().chatReducer.conversationId === action.payload.conversation_id) {
+      navigate(`/?conversation=${action.payload.conversation_id}#chat`, { replace: true })
+    }
+
+    if (action.payload.is_new) {
+      void dispatch(loadConversations(0))
+      const titleAction = await dispatch(generateConversationTitle(action.payload.conversation_id))
+      const finalAuth = store.getState().authReducer
+      if (generateConversationTitle.fulfilled.match(titleAction) && finalAuth.isAuthenticated &&
+          (userAtSubmit === undefined || finalAuth.user?.id === userAtSubmit)) {
+        void dispatch(loadConversations(0))
+      }
+    } else {
+      void dispatch(loadConversations(0))
+    }
   }
 
   return (
@@ -66,6 +117,7 @@ export default function ChatScreen() {
             {message.replyFailed && <small className={styles.replyFailed}>No reply received</small>}
           </div>
         ))}
+        {status === 'loadingHistory' && <p>Loading conversation...</p>}
         {status === 'loading' && (
           <div className={`${styles.bubble} ${styles.assistant}`}>
             <strong>Assistant:</strong>
@@ -75,20 +127,35 @@ export default function ChatScreen() {
       </div>
 
       {error && <p role="alert">{error}</p>}
+      {!historyLoaded && status === 'failed' && conversationId !== null && (
+        <button type="button" onClick={() => void dispatch(loadConversationMessages(conversationId))}>
+          Retry loading conversation
+        </button>
+      )}
 
       <form className={styles.form} onSubmit={handleSubmit}>
-        <input
+        <textarea
           aria-label="Your message"
+          placeholder="Type a message (Shift+Enter for a new line)"
+          rows={2}
           value={text}
           onChange={(event) => setText(event.target.value)}
-          disabled={status === 'loading'}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey &&
+                !event.altKey && !event.metaKey && !event.nativeEvent.isComposing &&
+                event.nativeEvent.keyCode !== 229) {
+              event.preventDefault()
+              event.currentTarget.form?.requestSubmit()
+            }
+          }}
+          disabled={status === 'loading' || !historyLoaded}
         />
         <IconButton
           type="submit"
           aria-label="Send message"
           color="primary"
           className={styles.sendButton}
-          disabled={!text.trim() || status === 'loading'}
+          disabled={!text.trim() || status === 'loading' || !historyLoaded}
         >
           <SendIcon />
         </IconButton>

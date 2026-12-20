@@ -1,4 +1,4 @@
-﻿import logging
+import logging
 
 from fastapi import FastAPI
 from app.auth import auth

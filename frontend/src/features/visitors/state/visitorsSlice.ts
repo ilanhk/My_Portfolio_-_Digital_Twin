@@ -1,5 +1,7 @@
 import { createAsyncThunk, createSlice, isAnyOf } from '@reduxjs/toolkit'
 import { deleteNoContent, request, write } from '../../../app/api'
+import { pageQuery } from '../../../app/pagination'
+import type { SearchPage } from '../../../app/pagination'
 import type { RootState } from '../../../app/store'
 import { getCurrentUser, logout, verify2FA } from '../../auth/state/authSlice'
 
@@ -18,14 +20,10 @@ export type Visitor = {
 }
 
 export type VisitorUpdate = Partial<Pick<Visitor, 'full_name' | 'email' | 'phone_number' | 'company' | 'job_title' | 'hiring_for' | 'job_description' | 'notes'>>
-export type VisitorPage = { limit?: number; offset?: number }
+export type VisitorPage = SearchPage
 
 export const getVisitors = createAsyncThunk('visitors/list', (page: VisitorPage = {}) => {
-  const query = new URLSearchParams()
-  if (page.limit !== undefined) query.set('limit', String(page.limit))
-  if (page.offset !== undefined) query.set('offset', String(page.offset))
-  const suffix = query.toString()
-  return request<Visitor[]>(`/visitors/${suffix ? `?${suffix}` : ''}`)
+  return request<Visitor[]>(`/visitors/${pageQuery(page)}`)
 })
 export const getVisitor = createAsyncThunk('visitors/get', (id: number) => request<Visitor>(`/visitors/${id}`))
 export const updateVisitor = createAsyncThunk(

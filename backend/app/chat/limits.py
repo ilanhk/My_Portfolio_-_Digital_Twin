@@ -2,7 +2,7 @@ import time
 from collections import defaultdict, deque
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.messages.models import Message
@@ -37,4 +37,9 @@ async def tokens_used_today(db: AsyncSession) -> int:
             )
         ).where(Message.created_at >= func.date_trunc("day", func.now()))
     )
-    return int(total)
+    title_total = await db.scalar(text("""
+        SELECT COALESCE(SUM(COALESCE(title_prompt_tokens, 0) + COALESCE(title_completion_tokens, 0)), 0)
+        FROM conversations
+        WHERE title_generated_at >= date_trunc('day', CURRENT_TIMESTAMP)
+    """))
+    return int(total) + int(title_total)

@@ -1,5 +1,7 @@
 import { createAsyncThunk, createSlice, isAnyOf } from '@reduxjs/toolkit'
-import { request, write } from '../../../app/api'
+import { request, upload, write } from '../../../app/api'
+import { pageQuery } from '../../../app/pagination'
+import type { Page } from '../../../app/pagination'
 import type { RootState } from '../../../app/store'
 
 export type ProjectImage = {
@@ -31,7 +33,11 @@ export type ProjectCreate = {
 export type ProjectUpdate = Pick<Project, 'title' | 'summary' | 'github_url' | 'deployed_url'>
 type MessageResponse = { message: string }
 
-export const getProjects = createAsyncThunk('projects/list', () => request<Project[]>('/projects/'))
+export type ProjectPage = Page
+
+export const getProjects = createAsyncThunk('projects/list', (page: ProjectPage = {}) =>
+  request<Project[]>(`/projects/${pageQuery(page)}`),
+)
 export const getProject = createAsyncThunk('projects/get', (id: number) => request<Project>(`/projects/${id}`))
 export const createProject = createAsyncThunk('projects/create', (body: ProjectCreate) =>
   write<Omit<Project, 'images'>>('/projects/', 'POST', body),
@@ -51,6 +57,14 @@ export const addProjectImage = createAsyncThunk(
     const query = new URLSearchParams({ image_url: imageUrl })
     if (altText !== undefined) query.set('alt_text', altText)
     return write<MessageResponse>(`/projects/${projectId}/images?${query}`, 'POST')
+  },
+)
+export const uploadProjectImage = createAsyncThunk(
+  'projects/uploadImage',
+  ({ projectId, file }: { projectId: number; file: File }) => {
+    const body = new FormData()
+    body.append('file', file)
+    return upload<MessageResponse>(`/projects/${projectId}/images/upload`, body)
   },
 )
 export const removeProjectImage = createAsyncThunk(
@@ -101,6 +115,7 @@ const projectsSlice = createSlice({
         state.revision++
       })
       .addCase(addProjectImage.fulfilled, (state) => { state.needsRefresh = true; state.revision++ })
+      .addCase(uploadProjectImage.fulfilled, (state) => { state.needsRefresh = true; state.revision++ })
       .addCase(removeProjectImage.fulfilled, (state) => { state.needsRefresh = true; state.revision++ })
       .addMatcher(isAnyOf(getProjects.pending, getProject.pending, createProject.pending, updateProject.pending, deleteProject.pending, addProjectImage.pending, removeProjectImage.pending), (state) => {
         state.status = 'loading'

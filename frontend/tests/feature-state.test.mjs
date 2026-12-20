@@ -2,14 +2,26 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { configureStore } from '@reduxjs/toolkit'
 import { createServer } from 'vite'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { Provider } from 'react-redux'
+import { MemoryRouter } from 'react-router-dom'
 
 let server
 let store
 let auth
 let chat
+let conversations
+let ConversationsSideBar
+let HomeScreen
+let ChatViewerScreen
+let AdminTable
 let projects
 let users
 let visitors
+let unknownQuestions
+let unknownQuestionSelectors
+let uploadProjectImages
 const calls = []
 let pendingVisitors
 let pendingProjects
@@ -20,9 +32,347 @@ before(async () => {
   ;({ store } = await server.ssrLoadModule('/src/app/store.ts'))
   auth = await server.ssrLoadModule('/src/features/auth/state/authSlice.ts')
   chat = await server.ssrLoadModule('/src/features/chat/state/chatSlice.ts')
+  conversations = await server.ssrLoadModule('/src/features/conversations/state/conversationsSlice.ts')
+  ;({ default: ConversationsSideBar } = await server.ssrLoadModule('/src/features/conversations/ConversationsSideBar/ConversationsSideBar.tsx'))
+  ;({ default: HomeScreen } = await server.ssrLoadModule('/src/pages/HomeScreen/HomeScreen.tsx'))
+  ;({ default: ChatViewerScreen } = await server.ssrLoadModule('/src/features/chat/ChatViewerScreen/ChatViewerScreen.tsx'))
+  ;({ default: AdminTable } = await server.ssrLoadModule('/src/components/AdminTable/AdminTable.tsx'))
   projects = await server.ssrLoadModule('/src/features/projects/state/projectsSlice.ts')
   users = await server.ssrLoadModule('/src/features/users/state/usersSlice.ts')
   visitors = await server.ssrLoadModule('/src/features/visitors/state/visitorsSlice.ts')
+  unknownQuestions = await server.ssrLoadModule('/src/features/unknownQuestions/state/unknownQuestionsSlice.ts')
+  unknownQuestionSelectors = await server.ssrLoadModule('/src/features/unknownQuestions/state/unknownQuestionsSelectors.ts')
+  ;({ uploadProjectImages } = await server.ssrLoadModule('/src/features/projects/state/uploadProjectImages.ts'))
+})
+
+test('conversation viewer provides ID and type filters without deletion controls', () => {
+  const html = renderToStaticMarkup(createElement(ChatViewerScreen))
+  assert.match(html, /Conversation ID/)
+  assert.match(html, /User ID/)
+  assert.match(html, /Visitor ID/)
+  assert.match(html, /Conversation type/)
+  assert.match(html, /All conversations/)
+  assert.doesNotMatch(html, /Delete selected/)
+})
+
+test('editable admin tables retain search and deletion controls', () => {
+  const html = renderToStaticMarkup(createElement(AdminTable, {
+    columns: [], rows: [], searchLabel: 'Full name',
+    onSearch: () => {}, onDelete: async () => {}, onDeleted: () => {},
+  }))
+  assert.match(html, /Full name/)
+  assert.match(html, /Delete selected/)
+})
+
+test('home shows conversation sidebar only to signed-in users', () => {
+  const reducers = {
+    authReducer: auth.default,
+    chatReducer: chat.default,
+    conversationsReducer: conversations.default,
+    projectsReducer: projects.default,
+  }
+  function renderHome(isAuthenticated) {
+    const homeStore = configureStore({
+      reducer: reducers,
+      preloadedState: {
+        authReducer: { ...auth.default(undefined, { type: 'init' }), isAuthenticated },
+      },
+    })
+    return renderToStaticMarkup(createElement(Provider, { store: homeStore },
+      createElement(MemoryRouter, null, createElement(HomeScreen))))
+  }
+
+  const signedInHome = renderHome(true)
+  const guestHome = renderHome(false)
+  assert.match(signedInHome, /aria-label="Conversations"/)
+  assert.match(signedInHome, /id="projects"/)
+  assert.doesNotMatch(guestHome, /aria-label="Conversations"/)
+  assert.match(guestHome, /id="chat"/)
+})
+
+test('conversation sidebar renders new chat and highlights the selected conversation', () => {
+  const conversationState = {
+    ...conversations.default(undefined, { type: 'init' }),
+    items: [
+      { id: 2, title: 'Earlier chat', title_generated: true, updated_at: '2026-01-01' },
+      { id: 3, title: 'Another chat', title_generated: true, updated_at: '2026-01-01' },
+    ],
+    status: 'succeeded',
+  }
+  const sidebarStore = configureStore({
+    reducer: { authReducer: auth.default, chatReducer: chat.default, conversationsReducer: conversations.default },
+    preloadedState: { conversationsReducer: conversationState },
+  })
+  const html = renderToStaticMarkup(createElement(Provider, { store: sidebarStore },
+    createElement(MemoryRouter, { initialEntries: ['/?conversation=2#chat'] }, createElement(ConversationsSideBar))))
+  assert.match(html, /New chat/)
+  assert.match(html, /href="\/\?conversation=2#chat"/)
+  assert.equal((html.match(/aria-current="page"/g) ?? []).length, 1)
+  assert.match(html, /Earlier chat/)
+})
+
+test('switching conversations and starting a new chat ignore stale messages and replies', async () => {
+  const originalFetch = globalThis.fetch
+  const authState = { ...auth.default(undefined, { type: 'init' }), isAuthenticated: true }
+  const chatStore = configureStore({
+    reducer: { authReducer: auth.default, chatReducer: chat.default },
+    preloadedState: { authReducer: authState },
+  })
+  let resolveFirst
+  let resolveReply
+  let sent
+  globalThis.fetch = async (url, options) => {
+    if (url === '/csrf-token') return Response.json({ csrf_token: 'token' })
+    if (url === '/conversations/mine/1/messages') return new Promise((resolve) => { resolveFirst = resolve })
+    if (url === '/conversations/mine/2/messages') return Response.json([{ role: 'user', content: 'second chat' }])
+    if (url === '/chat') {
+      sent = JSON.parse(options.body)
+      return new Promise((resolve) => { resolveReply = resolve })
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  }
+  try {
+    const first = chatStore.dispatch(chat.loadConversationMessages(1))
+    await chatStore.dispatch(chat.loadConversationMessages(2)).unwrap()
+    resolveFirst(Response.json([{ role: 'user', content: 'old chat' }]))
+    await first
+    assert.equal(chatStore.getState().chatReducer.conversationId, 2)
+    assert.equal(chatStore.getState().chatReducer.messages[0].content, 'second chat')
+
+    const reply = chatStore.dispatch(chat.sendMessage({ message: 'hello' }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.equal(sent.conversation_id, 2)
+    chatStore.dispatch(chat.startNewChat())
+    resolveReply(Response.json({ reply: 'late reply', conversation_id: 2, is_new: false }))
+    await reply
+    assert.equal(chatStore.getState().chatReducer.conversationId, null)
+    assert.deepEqual(chatStore.getState().chatReducer.messages, [])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('conversation titles show the first message until generation succeeds and report failures', async () => {
+  const originalFetch = globalThis.fetch
+  const conversationStore = configureStore({ reducer: { conversationsReducer: conversations.default } })
+  let resolveTitle
+  globalThis.fetch = async (url) => {
+    if (url === '/csrf-token') return Response.json({ csrf_token: 'token' })
+    if (url === '/conversations/mine?limit=50&offset=0') return Response.json([{ id: 1, title: 'First message' }])
+    if (url === '/conversations/mine/1/title') return new Promise((resolve) => { resolveTitle = resolve })
+    if (url === '/conversations/mine/2/title') return Response.json({ detail: 'Could not generate title' }, { status: 502 })
+    throw new Error(`Unexpected request: ${url}`)
+  }
+  try {
+    await conversationStore.dispatch(conversations.loadConversations(0)).unwrap()
+    const title = conversationStore.dispatch(conversations.generateConversationTitle(1))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.equal(conversationStore.getState().conversationsReducer.items[0].title, 'First message')
+    resolveTitle(Response.json({ title: 'Generated title' }))
+    await title.unwrap()
+    assert.equal(conversationStore.getState().conversationsReducer.items[0].title, 'Generated title')
+    await conversationStore.dispatch(conversations.generateConversationTitle(2))
+    assert.equal(conversationStore.getState().conversationsReducer.titleErrors[2], 'Could not generate title')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('resending a login code sends the challenge and preserves it until cleared', async () => {
+  const originalFetch = globalThis.fetch
+  const authStore = configureStore({ reducer: { authReducer: auth.default } })
+  let resendRequest
+  globalThis.fetch = async (url, options) => {
+    if (url === '/csrf-token') return Response.json({ csrf_token: 'token' })
+    if (url === '/auth/login') return Response.json({ message: 'Code sent', challenge: 'challenge' })
+    if (url === '/auth/resend-2fa') {
+      resendRequest = options
+      return Response.json({ message: 'New code sent' })
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  }
+  try {
+    await authStore.dispatch(auth.login({ email: 'user@example.invalid', password: 'password' })).unwrap()
+    assert.deepEqual(await authStore.dispatch(auth.resend2FA('challenge')).unwrap(), { message: 'New code sent' })
+    assert.equal(resendRequest.method, 'POST')
+    assert.deepEqual(JSON.parse(resendRequest.body), { challenge: 'challenge' })
+    assert.equal(authStore.getState().authReducer.challenge, 'challenge')
+    authStore.dispatch(auth.clearLoginChallenge())
+    assert.equal(authStore.getState().authReducer.challenge, null)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('multiple project image uploads retain only failed files for retry', async () => {
+  const files = [{ name: 'first.png' }, { name: 'second.png' }, { name: 'third.png' }]
+  const calls = []
+  const upload = (id, file) => ({
+    unwrap: async () => {
+      calls.push([id, file.name])
+      if (file.name === 'second.png') throw new Error('Storage unavailable')
+    },
+  })
+  const result = await uploadProjectImages(7, files, upload)
+  assert.deepEqual(calls, [[7, 'first.png'], [7, 'second.png'], [7, 'third.png']])
+  assert.deepEqual(result.failed, [files[1]])
+  assert.deepEqual(result.errors, ['second.png: Storage unavailable'])
+})
+
+test('unknown questions load pages, report errors, and discard stale private data', async () => {
+  const originalFetch = globalThis.fetch
+  const questionsStore = configureStore({
+    reducer: { authReducer: auth.default, unknownQuestionsReducer: unknownQuestions.default },
+  })
+  const question = { id: 1, conversation_id: 7, question: 'Example?', created_at: '2026-01-01T00:00:00Z' }
+  const requested = []
+  let resolveSlow
+  globalThis.fetch = async (url) => {
+    requested.push(url)
+    if (url === '/csrf-token') return Response.json({ csrf_token: 'token' })
+    if (url === '/auth/logout') return Response.json({ message: 'ok' })
+    if (url === '/unknown-questions/?limit=10&offset=0') return Response.json([question])
+    if (url === '/unknown-questions/?offset=20') return Response.json({ detail: 'Forbidden' }, { status: 403 })
+    if (url === '/unknown-questions/') return new Promise((resolve) => { resolveSlow = resolve })
+    throw new Error(`Unexpected request: ${url}`)
+  }
+  try {
+    await questionsStore.dispatch(unknownQuestions.getUnknownQuestions({ limit: 10, offset: 0 })).unwrap()
+    assert.equal(requested[0], '/unknown-questions/?limit=10&offset=0')
+    assert.deepEqual(unknownQuestionSelectors.selectUnknownQuestions(questionsStore.getState()), [question])
+    assert.equal(unknownQuestionSelectors.selectUnknownQuestionsStatus(questionsStore.getState()), 'succeeded')
+
+    await assert.rejects(questionsStore.dispatch(unknownQuestions.getUnknownQuestions({ offset: 20 })).unwrap(), { message: 'Forbidden' })
+    assert.equal(unknownQuestionSelectors.selectUnknownQuestionsError(questionsStore.getState()), 'Forbidden')
+
+    const stale = questionsStore.dispatch(unknownQuestions.getUnknownQuestions())
+    assert.equal(unknownQuestionSelectors.selectUnknownQuestionsStatus(questionsStore.getState()), 'loading')
+    await questionsStore.dispatch(unknownQuestions.getUnknownQuestions({ limit: 10, offset: 0 })).unwrap()
+    resolveSlow(Response.json([{ ...question, id: 2 }]))
+    await stale
+    assert.deepEqual(unknownQuestionSelectors.selectUnknownQuestions(questionsStore.getState()), [question])
+
+    const late = questionsStore.dispatch(unknownQuestions.getUnknownQuestions())
+    await questionsStore.dispatch(auth.logout()).unwrap()
+    resolveSlow(Response.json([question]))
+    await late
+    assert.deepEqual(unknownQuestionSelectors.selectUnknownQuestions(questionsStore.getState()), [])
+    assert.equal(unknownQuestionSelectors.selectUnknownQuestionsStatus(questionsStore.getState()), 'idle')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('deleting unknown questions handles failures and stale list responses', async () => {
+  const originalFetch = globalThis.fetch
+  const questionsStore = configureStore({
+    reducer: { authReducer: auth.default, unknownQuestionsReducer: unknownQuestions.default },
+  })
+  const question = { id: 1, conversation_id: 7, question: 'Example?', created_at: '2026-01-01T00:00:00Z' }
+  let resolveSlowList
+  let deleteCall
+  globalThis.fetch = async (url, options) => {
+    if (url === '/csrf-token') return Response.json({ csrf_token: 'token' })
+    if (url === '/unknown-questions/?limit=10') return Response.json([question])
+    if (url === '/unknown-questions/') return new Promise((resolve) => { resolveSlowList = resolve })
+    if (url === '/unknown-questions/1') {
+      deleteCall = options
+      return new Response(null, { status: 204 })
+    }
+    if (url === '/unknown-questions/2') return Response.json({ detail: 'Unknown question not found' }, { status: 404 })
+    throw new Error(`Unexpected request: ${url}`)
+  }
+  try {
+    await questionsStore.dispatch(unknownQuestions.getUnknownQuestions({ limit: 10 })).unwrap()
+    await assert.rejects(questionsStore.dispatch(unknownQuestions.deleteUnknownQuestion(2)).unwrap(), {
+      message: 'Unknown question not found',
+    })
+    assert.deepEqual(unknownQuestionSelectors.selectUnknownQuestions(questionsStore.getState()), [question])
+    assert.equal(unknownQuestionSelectors.selectUnknownQuestionsStatus(questionsStore.getState()), 'failed')
+    assert.equal(unknownQuestionSelectors.selectUnknownQuestionsError(questionsStore.getState()), 'Unknown question not found')
+
+    const stale = questionsStore.dispatch(unknownQuestions.getUnknownQuestions())
+    await questionsStore.dispatch(unknownQuestions.deleteUnknownQuestion(1)).unwrap()
+    assert.equal(deleteCall.method, 'DELETE')
+    assert.equal(deleteCall.credentials, 'include')
+    assert.equal(deleteCall.headers['X-CSRF-Token'], 'token')
+    assert.deepEqual(unknownQuestionSelectors.selectUnknownQuestions(questionsStore.getState()), [])
+    assert.equal(unknownQuestionSelectors.selectUnknownQuestionsNeedRefresh(questionsStore.getState()), true)
+
+    resolveSlowList(Response.json([question]))
+    await stale
+    assert.deepEqual(unknownQuestionSelectors.selectUnknownQuestions(questionsStore.getState()), [])
+    assert.equal(unknownQuestionSelectors.selectUnknownQuestionsStatus(questionsStore.getState()), 'succeeded')
+    assert.equal(unknownQuestionSelectors.selectUnknownQuestionsNeedRefresh(questionsStore.getState()), true)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('users and projects request pages and ignore older list responses', async () => {
+  const originalFetch = globalThis.fetch
+  const pageStore = configureStore({
+    reducer: { authReducer: auth.default, usersReducer: users.default, projectsReducer: projects.default },
+  })
+
+  const user = { id: 2, email: 'user@example.invalid', full_name: 'User', company: null, job_title: null, hiring_for: null, notes: null, role: null }
+  const project = { id: 2, title: 'Project', summary: null, github_url: null, deployed_url: null, created_at: 'date', updated_at: 'date', images: [] }
+  const calls = []
+  let resolveUsers
+  let resolveProjects
+  globalThis.fetch = async (url) => {
+    calls.push(url)
+    if (url === '/users/') return new Promise((resolve) => { resolveUsers = resolve })
+    if (url === '/projects/') return new Promise((resolve) => { resolveProjects = resolve })
+    if (url === '/users/?limit=10&offset=0') return Response.json([user])
+    if (url === '/projects/?limit=10&offset=20') return Response.json([project])
+    throw new Error(`Unexpected request: ${url}`)
+  }
+  try {
+    const oldUsers = pageStore.dispatch(users.getUsers())
+    const oldProjects = pageStore.dispatch(projects.getProjects())
+    await pageStore.dispatch(users.getUsers({ limit: 10, offset: 0 })).unwrap()
+    await pageStore.dispatch(projects.getProjects({ limit: 10, offset: 20 })).unwrap()
+    resolveUsers(Response.json([{ ...user, id: 1 }]))
+    resolveProjects(Response.json([{ ...project, id: 1 }]))
+    await Promise.all([oldUsers, oldProjects])
+    assert.ok(calls.includes('/users/?limit=10&offset=0'))
+    assert.ok(calls.includes('/projects/?limit=10&offset=20'))
+    assert.deepEqual(pageStore.getState().usersReducer.items, [user])
+    assert.deepEqual(pageStore.getState().projectsReducer.items, [project])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('admin lists send search and exact ID filters with pagination', async () => {
+  const originalFetch = globalThis.fetch
+  const adminStore = configureStore({
+    reducer: {
+      authReducer: auth.default,
+      usersReducer: users.default,
+      visitorsReducer: visitors.default,
+      unknownQuestionsReducer: unknownQuestions.default,
+    },
+  })
+  const requested = []
+  globalThis.fetch = async (url) => {
+    requested.push(url)
+    return Response.json([])
+  }
+  try {
+    const page = { limit: 11, offset: 10, search: '100% name', id: 2 }
+    await adminStore.dispatch(users.getUsers(page)).unwrap()
+    await adminStore.dispatch(visitors.getVisitors(page)).unwrap()
+    await adminStore.dispatch(unknownQuestions.getUnknownQuestions(page)).unwrap()
+    assert.deepEqual(requested, [
+      '/users/?limit=11&offset=10&search=100%25+name&id=2',
+      '/visitors/?limit=11&offset=10&search=100%25+name&id=2',
+      '/unknown-questions/?limit=11&offset=10&search=100%25+name&id=2',
+    ])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
 after(async () => {
@@ -78,7 +428,7 @@ test('feature requests use the backend contracts and clear private state on logo
     if (url === '/auth/verify-2fa' || url === '/auth/logout') return Response.json({ message: 'ok' })
     if (url === '/users/me') return Response.json(user)
     if (url === '/users/') return Response.json([user])
-    if (url === '/users/1' && options.method === 'PUT') return Response.json({ ...user, company: 'New' })
+    if (url === '/users/1' && options.method === 'PUT') return Response.json({ ...user, ...JSON.parse(options.body) })
     if (url === '/projects/') {
       if (delayProjects) return new Promise((resolve) => { pendingProjects = resolve })
       return Response.json([{ id: 2, title: 'Project', summary: null, github_url: null, deployed_url: null, created_at: 'date', updated_at: 'date', images: [] }])
@@ -115,7 +465,11 @@ test('feature requests use the backend contracts and clear private state on logo
     assert.equal(JSON.parse(chatCalls.at(-1).options.body).consent_to_save, true)
 
     await store.dispatch(users.getUsers()).unwrap()
-    await store.dispatch(users.updateUser({ id: 1, body: { company: 'New' } })).unwrap()
+    await store.dispatch(users.updateUser({ id: 1, body: { full_name: 'Updated Name', company: 'New' } })).unwrap()
+    assert.deepEqual(JSON.parse(calls.findLast((call) => call.url === '/users/1').options.body), {
+      full_name: 'Updated Name', company: 'New',
+    })
+    assert.equal(store.getState().authReducer.user.full_name, 'Updated Name')
     assert.equal(store.getState().authReducer.user.company, 'New')
     await store.dispatch(projects.getProjects()).unwrap()
     delayProjects = true

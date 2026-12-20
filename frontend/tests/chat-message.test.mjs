@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { Provider } from 'react-redux'
 import { configureStore } from '@reduxjs/toolkit'
 import { createServer } from 'vite'
+import { MemoryRouter } from 'react-router-dom'
 
 test('assistant messages render formatted, safe links while user messages remain text', async () => {
   const server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' })
@@ -19,10 +20,16 @@ test('assistant messages render formatted, safe links while user messages remain
           ],
           status: 'idle',
           error: null,
+          historyLoaded: true,
+          conversationId: null,
         }),
+        authReducer: () => ({ isAuthenticated: false, user: null }),
       },
     })
-    const html = renderToStaticMarkup(React.createElement(Provider, { store }, React.createElement(ChatScreen)))
+    const html = renderToStaticMarkup(
+      React.createElement(Provider, { store },
+        React.createElement(MemoryRouter, null, React.createElement(ChatScreen))),
+    )
 
     assert.match(html, /<ul>/)
     assert.match(html, /href="mailto:person@example\.invalid"/)
@@ -31,6 +38,8 @@ test('assistant messages render formatted, safe links while user messages remain
     assert.match(html, /<strong>Available:<\/strong>/)
     assert.doesNotMatch(html, /<script/)
     assert.match(html, /\*\*plain text\*\*/)
+    assert.match(html, /<textarea[^>]*aria-label="Your message"/)
+    assert.match(html, /Shift\+Enter for a new line/)
   } finally {
     await server.close()
   }

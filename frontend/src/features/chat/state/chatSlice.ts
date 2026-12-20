@@ -1,11 +1,16 @@
 import { createAsyncThunk, createSlice, isAnyOf } from '@reduxjs/toolkit'
-import { post } from '../../../app/api'
+import { post, request } from '../../../app/api'
 import type { RootState } from '../../../app/store'
 import { getCurrentUser, logout, verify2FA } from '../../auth/state/authSlice'
 
 export type ChatMessage = { role: 'user' | 'assistant'; content: string; replyFailed?: boolean }
 export type SendMessage = { message: string; consent_to_save?: boolean }
-type ChatResponse = { reply: string; conversation_id: number }
+type ChatResponse = { reply: string; conversation_id: number; is_new: boolean }
+
+export const loadConversationMessages = createAsyncThunk(
+  'chat/loadConversationMessages',
+  (id: number) => request<ChatMessage[]>(`/conversations/mine/${id}/messages`),
+)
 
 export const sendMessage = createAsyncThunk<ChatResponse, SendMessage, { state: RootState }>(
   'chat/sendMessage',
@@ -19,26 +24,53 @@ export const sendMessage = createAsyncThunk<ChatResponse, SendMessage, { state: 
       ...(conversationId === null ? {} : { conversation_id: conversationId }),
     })
   },
-  { condition: (_, { getState }) => getState().chatReducer.status !== 'loading' },
+  { condition: (_, { getState }) => {
+    const chat = getState().chatReducer
+    return chat.status !== 'loading' && chat.historyLoaded
+  } },
 )
 
 type ChatState = {
   messages: ChatMessage[]
   conversationId: number | null
-  status: 'idle' | 'loading' | 'succeeded' | 'failed'
+  status: 'idle' | 'loading' | 'loadingHistory' | 'succeeded' | 'failed'
   error: string | null
   requestId: string | null
+  historyLoaded: boolean
 }
 const initialState: ChatState = {
-  messages: [], conversationId: null, status: 'idle', error: null, requestId: null,
+  messages: [], conversationId: null, status: 'idle', error: null, requestId: null, historyLoaded: true,
 }
 
 const chatSlice = createSlice({
   name: 'chat',
   initialState,
-  reducers: {},
+  reducers: {
+    startNewChat: () => ({ ...initialState, messages: [] }),
+  },
   extraReducers: (builder) => {
     builder
+      .addCase(loadConversationMessages.pending, (state, action) => {
+        state.conversationId = action.meta.arg
+        state.messages = []
+        state.status = 'loadingHistory'
+        state.historyLoaded = false
+        state.error = null
+        state.requestId = action.meta.requestId
+      })
+      .addCase(loadConversationMessages.fulfilled, (state, action) => {
+        if (state.requestId !== action.meta.requestId) return
+        state.messages = action.payload
+        state.status = 'succeeded'
+        state.historyLoaded = true
+        state.requestId = null
+      })
+      .addCase(loadConversationMessages.rejected, (state, action) => {
+        if (state.requestId !== action.meta.requestId) return
+        state.status = 'failed'
+        state.error = action.error.message ?? 'Could not load conversation'
+        state.requestId = null
+      })
       .addCase(sendMessage.pending, (state, action) => {
         state.status = 'loading'
         state.error = null
@@ -68,4 +100,5 @@ const chatSlice = createSlice({
 })
 
 export const chatState = (state: RootState) => state.chatReducer
+export const { startNewChat } = chatSlice.actions
 export default chatSlice.reducer

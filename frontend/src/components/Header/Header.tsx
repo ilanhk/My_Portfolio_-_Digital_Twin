@@ -88,6 +88,9 @@ export default function Header() {
                   onClose={() => setAnchorEl(null)}
                 >
                   <MenuItem component={Link} to="/profile" onClick={() => setAnchorEl(null)}>Profile</MenuItem>
+                  {user?.role === 'owner' && (
+                    <MenuItem component={Link} to="/admin" onClick={() => setAnchorEl(null)}>Admin</MenuItem>
+                  )}
                   <MenuItem disabled={loggingOut} onClick={handleLogout}>Logout</MenuItem>
                 </Menu>
               </>

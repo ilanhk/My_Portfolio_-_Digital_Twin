@@ -18,6 +18,9 @@ class Conversation(Base):
     user_id: Mapped[int | None] = mapped_column(
             BigInteger, ForeignKey("users.id"), nullable=True
         )
+    visitor_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("visitors.id", ondelete="SET NULL"), nullable=True
+    )
     guest_token_hash: Mapped[str | None] = mapped_column(
         CHAR(64), unique=True, nullable=True
     )

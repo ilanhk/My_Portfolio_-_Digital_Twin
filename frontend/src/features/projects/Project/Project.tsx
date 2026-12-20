@@ -1,6 +1,9 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import Dialog from '@mui/material/Dialog'
+import DialogTitle from '@mui/material/DialogTitle'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
+import CloseIcon from '@mui/icons-material/Close'
 import type { ProjectImage } from '../state/projectsSlice'
 import styles from './Project.module.css'
 
@@ -15,6 +18,8 @@ interface ProjectProps {
 
 const Project = ({ title, summary, github_url, deployed_url, images = [] }: ProjectProps) => {
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [open, setOpen] = useState(false)
+  const dialogTitleId = useId()
   const selectedIndex = Math.max(0, images.findIndex((image) => image.id === selectedId))
   const selectedImage = images[selectedIndex]
   const projectName = title || 'Project'
@@ -26,15 +31,16 @@ const Project = ({ title, summary, github_url, deployed_url, images = [] }: Proj
 
   return (
     <article className={styles.project}>
-      <h3>{title}</h3>
       {selectedImage && (
         <section className={styles.gallery} aria-label={`${projectName} images`} aria-roledescription="carousel">
           <div className={styles.imageFrame}>
-            <img
-              className={styles.mainImage}
-              src={selectedImage.image_url}
-              alt={selectedImage.alt_text ?? `${projectName} screenshot ${selectedIndex + 1}`}
-            />
+            <button type="button" className={styles.imageButton} onClick={() => setOpen(true)} aria-label={`Enlarge ${projectName} image`}>
+              <img
+                className={styles.mainImage}
+                src={selectedImage.image_url}
+                alt={selectedImage.alt_text ?? `${projectName} screenshot ${selectedIndex + 1}`}
+              />
+            </button>
             {images.length > 1 && (
               <>
                 <button type="button" className={`${styles.arrow} ${styles.previous}`} aria-label="Previous image" onClick={() => selectRelative(-1)}>
@@ -49,36 +55,48 @@ const Project = ({ title, summary, github_url, deployed_url, images = [] }: Proj
               {selectedIndex + 1} / {images.length}
             </span>
           </div>
-          {images.length > 1 && (
-            <div className={styles.thumbnails} aria-label="Select an image">
-              {images.map((image, index) => (
-                <button
-                  type="button"
-                  key={image.id}
-                  className={`${styles.thumbnail} ${index === selectedIndex ? styles.selected : ''}`}
-                  aria-label={`Show image ${index + 1} of ${images.length}`}
-                  aria-pressed={index === selectedIndex}
-                  onClick={() => setSelectedId(image.id)}
-                >
-                  <img src={image.image_url} alt="" loading="lazy" />
-                </button>
-              ))}
+          <Dialog open={open} onClose={() => setOpen(false)} maxWidth="lg" fullWidth aria-labelledby={dialogTitleId}>
+            <div className={styles.lightboxHeader}>
+              <DialogTitle id={dialogTitleId}>{projectName} images</DialogTitle>
+              <button type="button" className={styles.closeButton} aria-label="Close enlarged images" onClick={() => setOpen(false)}>
+                <CloseIcon aria-hidden="true" />
+              </button>
             </div>
-          )}
+            <div className={styles.lightbox}>
+              <div className={styles.lightboxFrame}>
+                <img
+                  className={styles.lightboxImage}
+                  src={selectedImage.image_url}
+                  alt={selectedImage.alt_text ?? `${projectName} screenshot ${selectedIndex + 1}`}
+                />
+                {images.length > 1 && (
+                  <>
+                    <button type="button" className={`${styles.arrow} ${styles.previous}`} aria-label="Previous image" onClick={() => selectRelative(-1)}>
+                      <ChevronLeftIcon aria-hidden="true" />
+                    </button>
+                    <button type="button" className={`${styles.arrow} ${styles.next}`} aria-label="Next image" onClick={() => selectRelative(1)}>
+                      <ChevronRightIcon aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+                <span className={styles.counter} aria-live="polite">{selectedIndex + 1} / {images.length}</span>
+              </div>
+            </div>
+          </Dialog>
         </section>
       )}
-      <p>{summary}</p>
-      {github_url && (
-        <p>
-          <a href={github_url} target="_blank" rel="noopener noreferrer">GitHub</a>
-        </p>
-      )}
-      {deployed_url && (
-        <p>
-          Try it live{' '}
-          <a href={deployed_url} target="_blank" rel="noopener noreferrer">here</a>
-        </p>
-      )}
+      <div className={styles.projectContent}>
+        <div className={styles.titleAndLinks}>
+          <h3>{title}</h3>
+          {(github_url || deployed_url) && (
+            <p className={styles.links}>
+              {github_url && <a href={github_url} target="_blank" rel="noopener noreferrer">GitHub</a>}
+              {deployed_url && <a href={deployed_url} target="_blank" rel="noopener noreferrer">Live</a>}
+            </p>
+          )}
+        </div>
+        <p>{summary}</p>
+      </div>
     </article>
   )
 }

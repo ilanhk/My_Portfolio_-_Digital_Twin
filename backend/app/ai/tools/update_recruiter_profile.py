@@ -1,11 +1,13 @@
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.users.models import User
+from app.conversations.models import Conversation
 from app.visitors.models import Visitor
 from app.visitors.schemas import VisitorCreate
 
@@ -58,6 +60,7 @@ async def update_recruiter_profile(
     *,
     authenticated_user_id: int | None,
     consent_to_save: bool,
+    conversation_id: int,
 ) -> dict[str, Any]:
     """Use only identity and consent established by the application, not the model."""
     if not consent_to_save:
@@ -92,14 +95,33 @@ async def update_recruiter_profile(
     except ValidationError:
         return {"saved": False, "error": "Invalid visitor details"}
 
-    result = await db.execute(
-        insert(Visitor)
-        .values(**visitor.model_dump(exclude_none=True))
-        .on_conflict_do_nothing(index_elements=[Visitor.email])
-        .returning(Visitor.id)
-    )
-    if result.scalar_one_or_none() is None:
-        return {"saved": False, "error": "Unable to create visitor profile"}
+    try:
+        result = await db.execute(
+            insert(Visitor)
+            .values(**visitor.model_dump(exclude_none=True))
+            .on_conflict_do_nothing(index_elements=[Visitor.email])
+            .returning(Visitor.id)
+        )
+        visitor_id = result.scalar_one_or_none()
+        if visitor_id is None:
+            await db.rollback()
+            return {"saved": False, "error": "Unable to create visitor profile"}
 
-    await db.commit()
+        linked = await db.execute(
+            update(Conversation)
+            .where(
+                Conversation.id == conversation_id,
+                Conversation.user_id.is_(None),
+                Conversation.visitor_id.is_(None),
+            )
+            .values(visitor_id=visitor_id)
+            .returning(Conversation.id)
+        )
+        if linked.scalar_one_or_none() is None:
+            await db.rollback()
+            return {"saved": False, "error": "Unable to link visitor profile to conversation"}
+        await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        raise
     return {"saved": True, "created": True}

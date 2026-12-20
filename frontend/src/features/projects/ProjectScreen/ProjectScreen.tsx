@@ -19,7 +19,7 @@ const ProjectScreen = () => {
       {status === 'loading' && <p>Loading projects...</p>}
       {error && <p role="alert">{error}</p>}
       {status === 'succeeded' && projects.length === 0 && <p>No projects available yet.</p>}
-      {projects.map((project) => <Project key={project.id} {...project} />)}
+      {projects.map((project) => (<Project key={project.id} {...project} />))}
     </section>
   )
 }

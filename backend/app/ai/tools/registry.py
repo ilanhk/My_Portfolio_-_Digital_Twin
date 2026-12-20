@@ -79,6 +79,7 @@ async def _update_recruiter_profile(ctx: ToolContext, args: RecruiterProfileInpu
         args,
         authenticated_user_id=ctx.user_id,
         consent_to_save=ctx.consent_to_save,
+        conversation_id=ctx.conversation_id,
     )
 
 

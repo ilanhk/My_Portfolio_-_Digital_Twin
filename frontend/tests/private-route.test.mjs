@@ -37,6 +37,39 @@ test('route guards restore sessions and restrict owner pages', async () => {
     assert.match(render(AdminRoute, true, { role: 'owner' }), /Secret/)
     assert.doesNotMatch(render(AdminRoute, true, { role: 'user' }), /Secret/)
     assert.doesNotMatch(render(AdminRoute, true, { role: null }), /Secret/)
+
+    const { default: AdminLayout } = await server.ssrLoadModule('/src/components/AdminLayout/AdminLayout.tsx')
+    const paths = ['/admin', '/admin/user-management', '/admin/visitor-management', '/admin/chat-viewer', '/admin/unknown-questions']
+    const renderAdmin = (path, role) => {
+      const store = configureStore({
+        reducer: { authReducer: () => ({ isAuthenticated: true, user: { role } }) },
+      })
+      return renderToString(
+        React.createElement(Provider, { store },
+          React.createElement(MemoryRouter, { initialEntries: [path] },
+            React.createElement(Routes, null,
+              React.createElement(Route, { element: React.createElement(AdminRoute) },
+                React.createElement(Route, { path: '/admin', element: React.createElement(AdminLayout) },
+                  paths.map((route) => React.createElement(Route, {
+                    key: route,
+                    ...(route === '/admin' ? { index: true } : { path: route.slice('/admin/'.length) }),
+                    element: React.createElement('p', null, `Page ${route}`),
+                  })),
+                ),
+              ),
+            ),
+          ),
+        ),
+      )
+    }
+
+    for (const path of paths) {
+      const html = renderAdmin(path, 'owner')
+      assert.match(html, /aria-label="Admin navigation"/)
+      assert.ok(html.includes(`Page ${path}`))
+      assert.match(html, new RegExp(`aria-current="page"[^>]*href="${path}"`))
+      assert.doesNotMatch(renderAdmin(path, 'user'), /Admin navigation/)
+    }
   } finally {
     await server.close()
   }

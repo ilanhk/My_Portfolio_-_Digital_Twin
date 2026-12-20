@@ -68,6 +68,18 @@ class AgentToolLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("couldn't finish", result.reply)
         self.assertEqual(len(result.tools_called), MAX_TOOL_ITERATIONS + 1)
 
+    async def test_title_generation_normalizes_output_and_reports_usage(self):
+        client = fake_openai([completion(content='  "A short\n title" ', prompt_tokens=7, completion_tokens=3)])
+        with patch.object(agent, "openai", client):
+            title, prompt, output = await agent.generate_conversation_title("First message")
+        self.assertEqual((title, prompt, output), ("A short title", 7, 3))
+        self.assertEqual(client.chat.completions.create.await_args.kwargs["messages"][-1]["content"], "First message")
+
+    async def test_title_generation_rejects_empty_response(self):
+        client = fake_openai([completion(content=" ")])
+        with patch.object(agent, "openai", client), self.assertRaises(ValueError):
+            await agent.generate_conversation_title("First message")
+
 
 if __name__ == "__main__":
     unittest.main()

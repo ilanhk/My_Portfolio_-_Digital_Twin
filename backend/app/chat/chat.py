@@ -1,6 +1,7 @@
 import json
 import logging
 import time
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from sqlalchemy import func, select
@@ -83,6 +84,7 @@ async def send_message(
             content=body.message,
         )
     )
+    conversation.updated_at = datetime.now(timezone.utc)
     await db.commit()
 
     ctx = ToolContext(
@@ -121,4 +123,4 @@ async def send_message(
         completion_tokens=result.completion_tokens,
     )
 
-    return ChatResponse(reply=result.reply, conversation_id=conversation.id)
+    return ChatResponse(reply=result.reply, conversation_id=conversation.id, is_new=is_new)

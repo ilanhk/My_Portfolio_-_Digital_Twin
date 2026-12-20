@@ -42,6 +42,9 @@ class Verify2FARequest(BaseModel):
     challenge: str = Field(min_length=1, max_length=128)
     code: str = Field(pattern=r"^[0-9]{6}$")
 
+class Resend2FARequest(BaseModel):
+    challenge: str = Field(min_length=1, max_length=128)
+
 
 class ForgotPasswordRequest(BaseModel):
     email: str

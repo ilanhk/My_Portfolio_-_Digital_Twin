@@ -8,6 +8,8 @@ import {
   logout,
   register,
   resendVerification,
+  resend2FA,
+  clearLoginChallenge,
   resetPassword,
   verify2FA,
   verifyEmail,
@@ -53,6 +55,16 @@ export const useVerify2FA = () => {
     (challenge: string, code: string) => dispatch(verify2FA({ challenge, code })),
     [dispatch],
   )
+}
+
+export const useResend2FA = () => {
+  const dispatch = useDispatch<AppDispatch>()
+  return useCallback((challenge: string) => dispatch(resend2FA(challenge)), [dispatch])
+}
+
+export const useClearLoginChallenge = () => {
+  const dispatch = useDispatch<AppDispatch>()
+  return useCallback(() => dispatch(clearLoginChallenge()), [dispatch])
 }
 
 export const useGetCurrentUser = () => {

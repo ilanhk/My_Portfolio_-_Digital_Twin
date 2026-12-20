@@ -5,12 +5,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 import hashlib
 import hmac
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 import jwt
 from app.database import get_db
 from app.users.models import User
-from app.auth.schemas import RegisterRequest, VerifyEmailRequest, LoginRequest, Verify2FARequest, ForgotPasswordRequest, ResendVerificationRequest, ResetPasswordRequest, TokenResponse
+from resend.exceptions import ResendError
+from app.auth.schemas import RegisterRequest, VerifyEmailRequest, LoginRequest, Verify2FARequest, Resend2FARequest, ForgotPasswordRequest, ResendVerificationRequest, ResetPasswordRequest, TokenResponse
 from app.users.schemas import UserResponse
 from app.auth.utils.security import password_hasher, generate_email_verification_token, generate_2fa_code, SECRET_KEY, ALGORITHM, ACCESS_TOKEN_EXPIRE_MINUTES
 from app.emails.sendemail import send_email_verification_email, send_password_reset_email, send_2fa_email
@@ -21,6 +23,7 @@ router = APIRouter(
   prefix="/auth",
   tags=["auth"],
 )
+logger = logging.getLogger(__name__)
 
 @router.post("/register", response_model=UserResponse, status_code=201)
 async def register(request: RegisterRequest, db: AsyncSession = Depends(get_db)):
@@ -84,9 +87,9 @@ async def verify_email(
         text("""
             DELETE FROM verification_tokens
             WHERE token_hash = :token_hash
-              AND purpose = 'verify_email'
+              AND purpose IN ('verify_email', 'change_email')
               AND expires_at > CURRENT_TIMESTAMP
-            RETURNING user_id, email
+            RETURNING user_id, email, purpose
         """),
         {"token_hash": token_hash},
     )
@@ -96,14 +99,26 @@ async def verify_email(
         await db.rollback()
         raise HTTPException(status_code=400, detail="Invalid or expired token")
 
-    result = await db.execute(
-        text("""
-            UPDATE users SET email_verified = true
-            WHERE id = :user_id AND email = :email
-            RETURNING id
-        """),
-        {"user_id": verification.user_id, "email": verification.email},
-    )
+    if verification.purpose == "change_email":
+        try:
+            result = await db.execute(
+                text("UPDATE users SET email = :email WHERE id = :user_id AND email_verified = true RETURNING id"),
+                {"user_id": verification.user_id, "email": verification.email},
+            )
+        except IntegrityError as exc:
+            await db.rollback()
+            if getattr(exc.orig, "sqlstate", None) == "23505":
+                raise HTTPException(status_code=409, detail="Email already registered") from exc
+            raise
+    else:
+        result = await db.execute(
+            text("""
+                UPDATE users SET email_verified = true
+                WHERE id = :user_id AND email = :email
+                RETURNING id
+            """),
+            {"user_id": verification.user_id, "email": verification.email},
+        )
     if result.first() is None:
         await db.rollback()
         raise HTTPException(status_code=400, detail="Invalid or expired token")
@@ -220,6 +235,73 @@ async def login(request: LoginRequest, db: AsyncSession = Depends(get_db)):
     await send_2fa_email(user.email, code)
 
     return {"message": "2FA code sent", "challenge": challenge}
+
+
+@router.post("/resend-2fa")
+async def resend_2fa(request: Resend2FARequest, db: AsyncSession = Depends(get_db)):
+    challenge_hash = hashlib.sha256(request.challenge.encode()).hexdigest()
+    result = await db.execute(
+        text("""
+            SELECT email FROM login_challenges
+            WHERE challenge_hash = :challenge_hash
+              AND expires_at > CURRENT_TIMESTAMP AND consumed_at IS NULL AND attempts < 5
+        """),
+        {"challenge_hash": challenge_hash},
+    )
+    challenge = result.first()
+    if challenge is None:
+        raise HTTPException(status_code=400, detail="Login challenge expired. Please log in again.")
+
+    email_hash = hmac.new(
+        SECRET_KEY.encode(), ("resend-2fa:" + challenge.email.lower()).encode(), hashlib.sha256
+    ).hexdigest()
+    limit = await db.execute(
+        text("""
+            INSERT INTO login_attempt_limits (email_hash, attempts, expires_at)
+            VALUES (:email_hash, 1, CURRENT_TIMESTAMP + INTERVAL '1 minute')
+            ON CONFLICT (email_hash) DO UPDATE SET
+                attempts = 1, expires_at = CURRENT_TIMESTAMP + INTERVAL '1 minute'
+            WHERE login_attempt_limits.expires_at <= CURRENT_TIMESTAMP
+            RETURNING email_hash
+        """),
+        {"email_hash": email_hash},
+    )
+    allowed = limit.first() is not None
+    await db.commit()
+    if not allowed:
+        raise HTTPException(status_code=429, detail="Please wait a minute before resending the code.")
+
+    code = generate_2fa_code()
+    code_hash = hmac.new(
+        SECRET_KEY.encode(), f"2fa:{request.challenge}:{code}".encode(), hashlib.sha256
+    ).hexdigest()
+    result = await db.execute(
+        text("""
+            UPDATE login_challenges
+            SET code_hash = :code_hash
+            WHERE challenge_hash = :challenge_hash
+              AND expires_at > CURRENT_TIMESTAMP AND consumed_at IS NULL AND attempts < 5
+              AND EXISTS (
+                  SELECT 1 FROM users
+                  WHERE users.id = login_challenges.user_id
+                    AND users.email = login_challenges.email AND users.email_verified = true
+              )
+            RETURNING email
+        """),
+        {"challenge_hash": challenge_hash, "code_hash": code_hash},
+    )
+    challenge = result.first()
+    if challenge is None:
+        await db.rollback()
+        raise HTTPException(status_code=400, detail="Login challenge expired. Please log in again.")
+    try:
+        await send_2fa_email(challenge.email, code)
+    except (ResendError, RuntimeError):
+        logger.exception("Could not resend login code")
+        await db.rollback()
+        raise HTTPException(status_code=502, detail="Could not send code. Please try again in a minute.")
+    await db.commit()
+    return {"message": "A new code has been sent to your email."}
 
 
 # verify 2FA code from email
