@@ -34,7 +34,9 @@ async def create_project(request: ProjectCreateRequest, db: AsyncSession = Depen
         title=request.title,
         summary=request.summary,
         github_url=request.github_url,
-        deployed_url=request.deployed_url
+        deployed_url=request.deployed_url,
+        tech_stack=request.tech_stack,
+        sort_order=request.sort_order,
     )
     db.add(new_project)
     await db.commit()
@@ -78,8 +80,10 @@ async def get_all_projects(
 ):
     result = await db.execute(text(
         PROJECTS_WITH_IMAGES
-        + " WHERE p.id IN (SELECT id FROM projects ORDER BY id LIMIT :limit OFFSET :offset)"
-        + " ORDER BY p.id, i.sort_order, i.id"
+        + " WHERE p.id IN (SELECT id FROM projects"
+        + " ORDER BY sort_order, created_at DESC, id DESC"
+        + " LIMIT :limit OFFSET :offset)"
+        + " ORDER BY p.sort_order, p.created_at DESC, p.id DESC, i.sort_order, i.id"
     ), {"limit": limit, "offset": offset})
     return projects_with_images(result.fetchall())
 
@@ -97,23 +101,24 @@ async def get_project_by_id(project_id: int, db: AsyncSession = Depends(get_db))
 
 # update a project
 @router.patch("/{project_id}", dependencies=[Depends(get_owner)])
-async def update_project(project_id: int, request: ProjectUpdateRequest, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(text("SELECT * FROM projects WHERE id = :id"), {"id": project_id})
-    project = result.fetchone()
-    if not project:
+async def update_project(
+    project_id: int,
+    request: ProjectUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    # 1. Load the project
+    project = await db.get(Project, project_id)
+    if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
-    await db.execute(
-        text(
-            "UPDATE projects SET title = :title, summary = :summary, github_url = :github_url, deployed_url = :deployed_url, updated_at = CURRENT_TIMESTAMP WHERE id = :id"
-        ),
-        {
-            "id": project_id,
-            "title": request.title,
-            "summary": request.summary,
-            "github_url": request.github_url,
-            "deployed_url": request.deployed_url,
-        },
-    )
+
+    # 2. Get only the fields the client sent
+    changes = request.model_dump(exclude_unset=True)
+
+    # 3. Apply them to the object
+    for field, value in changes.items():
+        setattr(project, field, value)
+
+    # 4. Save
     await db.commit()
     return {"message": "Project updated successfully"}
 

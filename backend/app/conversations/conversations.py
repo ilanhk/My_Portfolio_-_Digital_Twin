@@ -5,6 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from openai import OpenAIError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import Interval, cast, func, literal, select
+from typing import Literal
+
 
 from app.ai.agent import generate_conversation_title
 from app.ai.config import DAILY_TOKEN_LIMIT
@@ -12,6 +15,8 @@ from app.auth.dependencies import get_current_user, get_owner
 from app.chat.limits import check_rate_limit, tokens_used_today
 from app.database import get_db
 from app.users.models import User
+from app.conversations.models import Conversation
+
 
 router = APIRouter(
     prefix="/conversations",
@@ -164,3 +169,22 @@ async def get_conversation(
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
     return conversation._mapping
+
+
+# new conversations created by day, week, month
+@router.get("/analytics", dependencies=[Depends(get_owner)])
+async def get_new_conversations(
+    range: Literal["day", "week", "month"] = "day",
+    db: AsyncSession = Depends(get_db),
+):
+    unit = literal(range, literal_execute=True)  # safe: Literal limits the values
+    period = func.date_trunc(unit, Conversation.created_at)
+    start = func.date_trunc(unit, func.now()) - cast(literal(f"11 {range}", literal_execute=True), Interval)
+
+    result = await db.execute(
+        select(period.label("period"), func.count().label("total"))
+        .where(Conversation.created_at >= start)
+        .group_by(period)
+        .order_by(period)
+    )
+    return [{"date": row.period.strftime("%Y-%m-%d"), "count": row.total} for row in result.fetchall()]

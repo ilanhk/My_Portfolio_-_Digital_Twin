@@ -193,3 +193,22 @@
 .selected {
   border-color: #006ce4;
 }
+
+
+.techStack {
+  margin: 0.5rem 0;
+  font-size: 0.9rem;
+}
+
+.techStack div {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.techStack dt {
+  font-weight: 600;
+}
+
+.techStack dd {
+  margin: 0;
+}

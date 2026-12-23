@@ -22,10 +22,11 @@ type Props<Row extends GridValidRowModel & { id: number }> = {
     onChange: (model: GridPaginationModel) => void
     hasNextPage: boolean
   }
+  autoRowHeight?: boolean
 }
 
 export default function AdminTable<Row extends GridValidRowModel & { id: number }>({
-  columns, rows, searchLabel, onSearch, onDelete, onDeleted, onRowClick, deleteWarning, loading = false, error, pagination,
+  columns, rows, searchLabel, onSearch, onDelete, onDeleted, onRowClick, deleteWarning, loading = false, error, pagination, autoRowHeight,
 }: Props<Row>) {
   const [text, setText] = useState('')
   const [id, setId] = useState('')
@@ -94,6 +95,7 @@ export default function AdminTable<Row extends GridValidRowModel & { id: number 
         <DataGrid<Row>
           rows={rows}
           columns={columns}
+          getRowHeight={autoRowHeight ? () => 'auto' : undefined}
           checkboxSelection={!!onDelete}
           disableRowSelectionExcludeModel
           disableRowSelectionOnClick

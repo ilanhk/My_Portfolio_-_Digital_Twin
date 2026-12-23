@@ -1,7 +1,8 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Identity, Integer, String, Text, func
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Identity, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.dialects.postgresql import JSONB
 
 from app.database import Base
 
@@ -23,6 +24,12 @@ class Project(Base):
     )
     deployed_url: Mapped[str | None] = mapped_column(
                     String(255), nullable=True
+    )
+    tech_stack: Mapped[dict[str, list[str]]] = mapped_column(
+    JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    sort_order: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.current_timestamp()

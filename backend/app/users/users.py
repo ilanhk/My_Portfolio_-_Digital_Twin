@@ -150,3 +150,28 @@ async def delete_user(user_id: int, db: AsyncSession = Depends(get_db)):
             raise HTTPException(status_code=409, detail="User could not be deleted because related records remain") from exc
         raise
     return {"message": "User deleted successfully"}
+
+
+# # Get User Traffic per day, week , month 
+# from typing import Literal
+
+# # assumes this router is mounted at /api/analytics
+# @router.get("/traffic", dependencies=[Depends(get_owner)])
+# async def get_user_traffic(
+#     range: Literal["day", "week", "month"] = "day",
+#     db: AsyncSession = Depends(get_db),
+# ):
+#     result = await db.execute(
+#         text("""
+#             SELECT date_trunc(CAST(:unit AS text), s.visited_at) AS period,
+#                    COUNT(DISTINCT COALESCE(CAST(v.user_id AS text), CAST(v.id AS text))) AS count
+#             FROM visits s
+#             JOIN visitors v ON v.id = s.visitor_id
+#             WHERE s.visited_at >= date_trunc(CAST(:unit AS text), now())
+#                   - CAST('11 ' || CAST(:unit AS text) AS interval)
+#             GROUP BY period
+#             ORDER BY period
+#         """),
+#         {"unit": range},
+#     )
+#     return [{"date": row.period.strftime("%Y-%m-%d"), "count": row.count} for row in result.fetchall()]

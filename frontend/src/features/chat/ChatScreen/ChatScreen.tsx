@@ -86,7 +86,7 @@ export default function ChatScreen({ historyEnabled = false }: { historyEnabled?
 
   return (
     <section id="chat" className={styles.chat}>
-      <h2>Chat with my digital twin</h2>
+      <h2 className={styles.chat_title}>Chat with my digital twin</h2>
 
       <div ref={messagesRef} className={styles.messages} aria-live="polite">
         {messages.map((message, index) => (

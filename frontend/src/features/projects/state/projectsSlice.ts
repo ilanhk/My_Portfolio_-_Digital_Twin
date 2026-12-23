@@ -11,12 +11,16 @@ export type ProjectImage = {
   sort_order: number
 }
 
+export type TechStack = Record<string, string[]>
+
 export type Project = {
   id: number
   title: string | null
   summary: string | null
   github_url: string | null
   deployed_url: string | null
+  tech_stack: TechStack
+  sort_order: number
   created_at: string
   updated_at: string
   images: ProjectImage[]
@@ -27,10 +31,15 @@ export type ProjectCreate = {
   summary?: string | null
   github_url?: string | null
   deployed_url?: string | null
+  tech_stack?: TechStack
+  sort_order?: number
 }
 
-// The backend replaces every field, including fields omitted from the request.
-export type ProjectUpdate = Pick<Project, 'title' | 'summary' | 'github_url' | 'deployed_url'>
+
+export type ProjectUpdate = Partial<
+  Pick<Project, 'summary' | 'github_url' | 'deployed_url' | 'sort_order' | 'tech_stack'>
+  & { title: string }
+>
 type MessageResponse = { message: string }
 
 export type ProjectPage = Page
@@ -117,12 +126,14 @@ const projectsSlice = createSlice({
       .addCase(addProjectImage.fulfilled, (state) => { state.needsRefresh = true; state.revision++ })
       .addCase(uploadProjectImage.fulfilled, (state) => { state.needsRefresh = true; state.revision++ })
       .addCase(removeProjectImage.fulfilled, (state) => { state.needsRefresh = true; state.revision++ })
-      .addMatcher(isAnyOf(getProjects.pending, getProject.pending, createProject.pending, updateProject.pending, deleteProject.pending, addProjectImage.pending, removeProjectImage.pending), (state) => {
+      .addMatcher(isAnyOf(getProjects.pending, getProject.pending, createProject.pending, updateProject.pending, deleteProject.pending, addProjectImage.pending, uploadProjectImage.pending, removeProjectImage.pending), (state) => {
         state.status = 'loading'
         state.error = null
       })
-      .addMatcher(isAnyOf(getProjects.fulfilled, getProject.fulfilled, createProject.fulfilled, updateProject.fulfilled, deleteProject.fulfilled, addProjectImage.fulfilled, removeProjectImage.fulfilled), (state) => { state.status = 'succeeded' })
-      .addMatcher(isAnyOf(getProjects.rejected, getProject.rejected, createProject.rejected, updateProject.rejected, deleteProject.rejected, addProjectImage.rejected, removeProjectImage.rejected), (state, action) => {
+      .addMatcher(isAnyOf(getProjects.fulfilled, getProject.fulfilled, createProject.fulfilled, updateProject.fulfilled, deleteProject.fulfilled, addProjectImage.fulfilled, uploadProjectImage.fulfilled, removeProjectImage.fulfilled), (state) => {
+        state.status = 'succeeded'
+      })
+      .addMatcher(isAnyOf(getProjects.rejected, getProject.rejected, createProject.rejected, updateProject.rejected, deleteProject.rejected, addProjectImage.rejected, uploadProjectImage.rejected, removeProjectImage.rejected), (state, action) => {
         state.status = 'failed'
         state.error = action.error.message ?? 'Request failed'
       })

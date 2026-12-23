@@ -5,7 +5,7 @@ import { Button, TextField } from '@mui/material'
 import CircularProgress from '@mui/material/CircularProgress'
 import { useGetProject, useRemoveProjectImage, useUpdateProject, useUploadProjectImage } from '../state/projectsHooks'
 import { uploadProjectImages } from '../state/uploadProjectImages'
-import type { Project } from '../state/projectsSlice'
+import type { Project, TechStack } from '../state/projectsSlice'
 import styles from './EditProjectScreen.module.css'
 
 function errorMessage(error: unknown, fallback: string) {
@@ -13,6 +13,8 @@ function errorMessage(error: unknown, fallback: string) {
     ? error.message
     : fallback
 }
+
+const techCategories = ['Backend', 'Frontend', 'AI', 'Database', 'Cloud'] as const
 
 export default function EditProjectScreen() {
   const { projectId } = useParams()
@@ -46,10 +48,16 @@ function ProjectLoader({ id }: { id: number }) {
 function ProjectForm({ project }: { project: Project }) {
   const updateProject = useUpdateProject()
   const [form, setForm] = useState({
-    title: project.title ?? '',
-    summary: project.summary ?? '',
-    github_url: project.github_url ?? '',
-    deployed_url: project.deployed_url ?? '',
+  title: project.title ?? '',
+  summary: project.summary ?? '',
+  github_url: project.github_url ?? '',
+  deployed_url: project.deployed_url ?? '',
+  sort_order: String(project.sort_order ?? 0),
+  Backend: project.tech_stack?.Backend?.join(', ') ?? '',
+  Frontend: project.tech_stack?.Frontend?.join(', ') ?? '',
+  AI: project.tech_stack?.AI?.join(', ') ?? '',
+  Database: project.tech_stack?.Database?.join(', ') ?? '',
+  Cloud: project.tech_stack?.Cloud?.join(', ') ?? '',
   })
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -73,11 +81,20 @@ function ProjectForm({ project }: { project: Project }) {
     try {
       const optionalValue = (value: string, original: string | null) =>
         value === (original ?? '') ? original : value.trim() || null
+
+      const techStack: TechStack = { ...project.tech_stack }
+      for (const category of techCategories) {
+        const items = form[category].split(',').map((item) => item.trim()).filter(Boolean)
+        if (items.length) techStack[category] = items
+        else delete techStack[category]
+      }
       await updateProject(project.id, {
         title: form.title.trim(),
         summary: optionalValue(form.summary, project.summary),
         github_url: optionalValue(form.github_url, project.github_url),
         deployed_url: optionalValue(form.deployed_url, project.deployed_url),
+        tech_stack: techStack,
+        sort_order: Number(form.sort_order),
       }).unwrap()
       setUpdated(true)
     } catch (reason) {
@@ -93,8 +110,12 @@ function ProjectForm({ project }: { project: Project }) {
       <form onSubmit={handleSubmit}>
         <TextField label="Title" value={form.title} onChange={setField('title')} fullWidth margin="normal" slotProps={{ htmlInput: { maxLength: 255 } }} disabled={loading} required />
         <TextField label="Summary" value={form.summary} onChange={setField('summary')} fullWidth margin="normal" multiline rows={4} disabled={loading} />
-        <TextField label="GitHub URL" value={form.github_url} onChange={setField('github_url')} fullWidth margin="normal" disabled={loading} />
-        <TextField label="Deployed URL" value={form.deployed_url} onChange={setField('deployed_url')} fullWidth margin="normal" disabled={loading} />
+        <TextField label="GitHub URL" value={form.github_url} onChange={setField('github_url')} fullWidth margin="normal" disabled={loading} slotProps={{ htmlInput: { maxLength: 255 } }} />
+        <TextField label="Deployed URL" value={form.deployed_url} onChange={setField('deployed_url')} fullWidth margin="normal" disabled={loading} slotProps={{ htmlInput: { maxLength: 255 } }} />
+        {techCategories.map((category) => (
+          <TextField key={category} label={category} value={form[category]} onChange={setField(category)} helperText="Separate with commas" fullWidth margin="normal" disabled={loading} />
+        ))}
+        <TextField label="Sort Order" type="number" value={form.sort_order} onChange={setField('sort_order')} helperText="Lower numbers appear first" slotProps={{ htmlInput: { min: 0, step: 1 } }} required fullWidth margin="normal" disabled={loading} />
         {error && <p className={styles.error} role="alert">{error}</p>}
         {updated && <p role="status">Project updated successfully.</p>}
         <Button type="submit" variant="contained" disabled={loading}

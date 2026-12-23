@@ -14,6 +14,12 @@ const columns: GridColDef<Project>[] = [
   { field: 'summary', headerName: 'Description', width: 150 },
   { field: 'github_url', headerName: 'GitHub URL', width: 200 },
   { field: 'deployed_url', headerName: 'Live URL', width: 200 },
+  {field: 'tech_stack', headerName: 'Tech Stack', width: 300,
+  valueGetter: (_value, row) =>
+    Object.entries(row.tech_stack ?? {})
+      .map(([category, items]) => `${category}: ${items.join(', ')}`)
+      .join(' | '),},
+  { field: 'sort_order', headerName: 'Sort Order', width: 90 },
   { field: 'created_at', headerName: 'Created', width: 200 },
   { field: 'updated_at', headerName: 'Updated', width: 200 },
 

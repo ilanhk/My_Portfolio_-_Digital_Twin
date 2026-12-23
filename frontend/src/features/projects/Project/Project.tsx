@@ -4,8 +4,10 @@ import DialogTitle from '@mui/material/DialogTitle'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import CloseIcon from '@mui/icons-material/Close'
-import type { ProjectImage } from '../state/projectsSlice'
+import type { ProjectImage, TechStack } from '../state/projectsSlice'
 import styles from './Project.module.css'
+
+const categoryOrder = ['Backend', 'Frontend', 'AI', 'Database', 'Cloud']
 
 interface ProjectProps {
   id: number
@@ -13,16 +15,26 @@ interface ProjectProps {
   summary: string | null
   github_url: string | null
   deployed_url?: string | null
+  tech_stack?: TechStack
   images?: ProjectImage[]
 }
 
-const Project = ({ title, summary, github_url, deployed_url, images = [] }: ProjectProps) => {
+const Project = ({ title, summary, github_url, deployed_url, tech_stack = {}, images = [] }: ProjectProps) => {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [open, setOpen] = useState(false)
   const dialogTitleId = useId()
   const selectedIndex = Math.max(0, images.findIndex((image) => image.id === selectedId))
   const selectedImage = images[selectedIndex]
   const projectName = title || 'Project'
+
+  const rank = (category: string) => {
+    const index = categoryOrder.indexOf(category)
+    return index === -1 ? categoryOrder.length : index
+  }
+
+  const stackEntries = Object.entries(tech_stack)
+    .filter(([, items]) => items.length > 0)
+    .sort(([a], [b]) => rank(a) - rank(b))
 
   const selectRelative = (offset: number) => {
     const index = (selectedIndex + offset + images.length) % images.length
@@ -95,6 +107,16 @@ const Project = ({ title, summary, github_url, deployed_url, images = [] }: Proj
             </p>
           )}
         </div>
+        {stackEntries.length > 0 && (
+          <dl className={styles.techStack}>
+            {stackEntries.map(([category, items]) => (
+              <div key={category}>
+                <dt>{category}:</dt>
+                <dd>{items.join(', ')}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
         <p>{summary}</p>
       </div>
     </article>

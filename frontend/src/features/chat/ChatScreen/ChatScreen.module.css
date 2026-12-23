@@ -1,7 +1,13 @@
 .chat {
   width: calc(100% - 1rem);
   max-width: 700px;
-  margin: 2rem auto;
+  margin: 1rem auto;
+}
+
+.chat_title {
+  font-family: var(--font-app);
+  /* font-weight: 600; */
+  font-size: 1.5rem;
 }
 
 .messages {
@@ -55,13 +61,15 @@
 
 .user {
   align-self: flex-end;
-  background: #0084ff;
+  background: #0084ff; 
+  /* #0084ff */
   color: white;
 }
 
 .assistant {
   align-self: flex-start;
-  background: #e4e6eb;
+  background: #f4f4f5;
+  /* #e4e6eb */
   color: #111;
 }
 

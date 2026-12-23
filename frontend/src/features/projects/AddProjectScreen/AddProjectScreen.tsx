@@ -1,12 +1,18 @@
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import type { TechStack } from '../state/projectsSlice'
 import { useCreateProject } from '../state/projectsHooks'
 import { TextField, Button } from '@mui/material'
 import CircularProgress from '@mui/material/CircularProgress'
 import styles from './AddProjectScreen.module.css'
 
-const emptyForm = { title: '', summary: '', github_url: '', deployed_url: '' }
+const techCategories = ['Backend', 'Frontend', 'AI', 'Database', 'Cloud'] as const
+
+const emptyForm = {
+  title: '', summary: '', github_url: '', deployed_url: '', sort_order: '0',
+  Backend: '', Frontend: '', AI: '', Database: '', Cloud: '',
+}
 
 const AddProjectScreen = () => {
   const navigate = useNavigate()
@@ -31,11 +37,20 @@ const AddProjectScreen = () => {
     try {
       setLoading(true)
       setError(null)
+
+      const techStack: TechStack = {}
+      for (const category of techCategories) {
+        const items = form[category].split(',').map((item) => item.trim()).filter(Boolean)
+        if (items.length) techStack[category] = items
+      }
+
       const project = await createProjectHook({
         title: form.title.trim(),
         summary: form.summary.trim() || null,
         github_url: form.github_url.trim() || null,
         deployed_url: form.deployed_url.trim() || null,
+        tech_stack: techStack,
+        sort_order: Number(form.sort_order),
       }).unwrap()
       setForm(emptyForm)
       setCreated(true)
@@ -64,8 +79,30 @@ const AddProjectScreen = () => {
           multiline
           rows={4}
         />
-        <TextField label="GitHub URL" value={form.github_url} onChange={setField('github_url')} fullWidth margin="normal" />
-        <TextField label="Deployed URL" value={form.deployed_url} onChange={setField('deployed_url')} fullWidth margin="normal" />
+        <TextField label="GitHub URL" value={form.github_url} onChange={setField('github_url')} fullWidth margin="normal" slotProps={{ htmlInput: { maxLength: 255 } }} />
+        <TextField label="Deployed URL" value={form.deployed_url} onChange={setField('deployed_url')} fullWidth margin="normal" slotProps={{ htmlInput: { maxLength: 255 } }} />
+        {techCategories.map((category) => (
+          <TextField
+            key={category}
+            label={category}
+            value={form[category]}
+            onChange={setField(category)}
+            helperText="Separate with commas"
+            fullWidth
+            margin="normal"
+          />
+        ))}
+        <TextField
+          label="Display order"
+          type="number"
+          value={form.sort_order}
+          onChange={setField('sort_order')}
+          helperText="Lower numbers appear first"
+          slotProps={{ htmlInput: { min: 0, step: 1 } }}
+          fullWidth
+          margin="normal"
+          required
+        />
         {error && <p className={styles.error} role="alert">{error}</p>}
         {created && <p role="status">Project created successfully.</p>}
         <Button

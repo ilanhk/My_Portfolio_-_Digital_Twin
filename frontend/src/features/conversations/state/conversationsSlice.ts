@@ -1,6 +1,8 @@
 import { createAsyncThunk, createSlice, isAnyOf } from '@reduxjs/toolkit'
 import { post, request } from '../../../app/api'
 import { getCurrentUser, logout, verify2FA } from '../../auth/state/authSlice'
+import type { DataPoint, Range } from '../../../components/TimeSeriesBarChart/TimeSeriesBarChart'
+import type { RootState } from '../../../app/store'
 
 export type Conversation = { id: number; title: string; title_generated: boolean; updated_at: string }
 const pageSize = 50
@@ -15,7 +17,12 @@ export const generateConversationTitle = createAsyncThunk(
   (id: number) => post<{ title: string }>(`/conversations/mine/${id}/title`, {}),
 )
 
-type State = {
+export const loadConversationStats = createAsyncThunk(
+  'conversations/loadStats',
+  (range: Range) => request<DataPoint[]>(`/conversations/analytics?range=${range}`),
+)
+
+type ConversationsState = {
   items: Conversation[]
   status: 'idle' | 'loading' | 'succeeded' | 'failed'
   error: string | null
@@ -23,11 +30,17 @@ type State = {
   hasMore: boolean
   titleErrors: Record<number, string>
   titleRequests: Record<number, string>
+  stats: DataPoint[]
+  statsStatus: 'idle' | 'loading' | 'succeeded' | 'failed'
+  statsRequestId: string | null
 }
 
-const initialState: State = {
+const initialState: ConversationsState = {
   items: [], status: 'idle', error: null, requestId: null, hasMore: false,
   titleErrors: {}, titleRequests: {},
+  stats: [], 
+  statsStatus: 'idle', 
+  statsRequestId: null,
 }
 
 const conversationsSlice = createSlice({
@@ -78,8 +91,23 @@ const conversationsSlice = createSlice({
       .addCase(getCurrentUser.rejected, (_, action) => {
         if (action.payload === 'unauthenticated') return initialState
       })
+            .addCase(loadConversationStats.pending, (state, action) => {
+        state.stats = []
+        state.statsStatus = 'loading'
+        state.statsRequestId = action.meta.requestId
+      })
+      .addCase(loadConversationStats.fulfilled, (state, action) => {
+        if (state.statsRequestId !== action.meta.requestId) return
+        state.stats = action.payload
+        state.statsStatus = 'succeeded'
+      })
+      .addCase(loadConversationStats.rejected, (state, action) => {
+        if (state.statsRequestId !== action.meta.requestId) return
+        state.statsStatus = 'failed'
+      })
       .addMatcher(isAnyOf(logout.fulfilled, verify2FA.fulfilled), () => initialState)
   },
 })
 
+export const conversationsState = (state: RootState) => state.conversationsReducer
 export default conversationsSlice.reducer

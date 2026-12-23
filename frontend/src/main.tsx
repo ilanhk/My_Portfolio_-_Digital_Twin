@@ -11,6 +11,9 @@ import { Provider } from 'react-redux'
 import { store } from './app/store'
 import './index.css'
 import App from './App.tsx'
+import '@fontsource-variable/manrope'
+import { ThemeProvider } from '@mui/material/styles'
+import { theme } from './theme'
 
 import AdminRoute from './components/Routes/AdminRoute'
 import AdminLayout from './components/AdminLayout/AdminLayout'
@@ -75,7 +78,9 @@ const router = createBrowserRouter(
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Provider store={store}>
-      <RouterProvider router={router} />
+      <ThemeProvider theme={theme}>
+        <RouterProvider router={router} />
+      </ThemeProvider>
     </Provider>
   </StrictMode>,
 )
