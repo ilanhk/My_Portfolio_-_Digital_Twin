@@ -2,6 +2,7 @@
   width: calc(100% - 1rem);
   max-width: 700px;
   margin: 1rem auto;
+  scroll-margin-top: 5rem;
 }
 
 .chat_title {
@@ -99,4 +100,43 @@
   flex-shrink: 0;
   width: 3rem;
   height: 3rem;
+}
+
+.suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: auto 0;
+  text-align: left;
+}
+
+.suggestionsLabel {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.95rem;
+}
+
+.suggestionList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.suggestion {
+  max-width: 100%;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-h);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.suggestion:hover,
+.suggestion:focus-visible {
+  border-color: var(--accent-border);
+  outline: none;
 }

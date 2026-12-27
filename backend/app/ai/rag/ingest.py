@@ -2,6 +2,7 @@ from pathlib import Path
 
 import chromadb
 import frontmatter
+from pypdf import PdfReader
 
 AI_DIR = Path(__file__).resolve().parent.parent
 CONTENT_DIR = AI_DIR / "content"
@@ -37,6 +38,8 @@ def load_chunks() -> tuple[list[str], list[str], list[dict]]:
 
     for md_file in sorted(CONTENT_DIR.rglob("*.md")):
         path = md_file.relative_to(CONTENT_DIR).as_posix()
+        if path == "faqs/to-add.md":
+            continue
         post = frontmatter.load(md_file, encoding="utf-8")
         title = post.get("title", path)
 
@@ -51,6 +54,31 @@ def load_chunks() -> tuple[list[str], list[str], list[dict]]:
                 "repo": flat(post.get("repo")),
                 "source": path,
             })
+            
+    pdf_path = CONTENT_DIR / "profile" / "linkedin.pdf"
+    reader = PdfReader(pdf_path)
+    extracted_pages = 0
+
+    for page_number, page in enumerate(reader.pages, start=1):
+        content = (page.extract_text() or "").strip()
+        if not content:
+            continue
+
+        extracted_pages += 1
+        for chunk_number, chunk in enumerate(split_long(content)):
+            ids.append(f"profile/linkedin.pdf#page{page_number}-{chunk_number}")
+            docs.append(f"LinkedIn profile, page {page_number}\n\n{chunk}")
+            metas.append({
+                "type": "profile",
+                "title": f"LinkedIn profile, page {page_number}",
+                "company": "",
+                "themes": "career, experience, education",
+                "repo": "",
+                "source": "profile/linkedin.pdf",
+            })
+
+    if extracted_pages == 0:
+        raise ValueError("No text could be extracted from the LinkedIn PDF")
 
     return ids, docs, metas
 

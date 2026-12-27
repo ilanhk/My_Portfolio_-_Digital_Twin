@@ -16,6 +16,9 @@ let ConversationsSideBar
 let HomeScreen
 let ChatViewerScreen
 let AdminTable
+let collectSelectedCopyValues
+let writeSelectedCopyValues
+let UnknownQuestionsScreen
 let projects
 let users
 let visitors
@@ -37,6 +40,8 @@ before(async () => {
   ;({ default: HomeScreen } = await server.ssrLoadModule('/src/pages/HomeScreen/HomeScreen.tsx'))
   ;({ default: ChatViewerScreen } = await server.ssrLoadModule('/src/features/chat/ChatViewerScreen/ChatViewerScreen.tsx'))
   ;({ default: AdminTable } = await server.ssrLoadModule('/src/components/AdminTable/AdminTable.tsx'))
+  ;({ collectSelectedCopyValues, writeSelectedCopyValues } = await server.ssrLoadModule('/src/components/AdminTable/copySelection.ts'))
+  ;({ default: UnknownQuestionsScreen } = await server.ssrLoadModule('/src/features/unknownQuestions/UnknownQuestionsScreen/UnknownQuestionsScreen.tsx'))
   projects = await server.ssrLoadModule('/src/features/projects/state/projectsSlice.ts')
   users = await server.ssrLoadModule('/src/features/users/state/usersSlice.ts')
   visitors = await server.ssrLoadModule('/src/features/visitors/state/visitorsSlice.ts')
@@ -62,6 +67,29 @@ test('editable admin tables retain search and deletion controls', () => {
   }))
   assert.match(html, /Full name/)
   assert.match(html, /Delete selected/)
+  assert.doesNotMatch(html, /Copy selected/)
+})
+
+test('unknown questions offer copy with selected text retained across pages', async () => {
+  const questionStore = configureStore({
+    reducer: { authReducer: auth.default, unknownQuestionsReducer: unknownQuestions.default },
+  })
+  const html = renderToStaticMarkup(createElement(Provider, { store: questionStore }, createElement(UnknownQuestionsScreen)))
+  assert.match(html, /Copy selected \(0\)/)
+
+  const getText = (row) => row.question
+  const firstPage = [{ id: 1, question: 'First question?' }, { id: 2, question: 'Not selected' }]
+  const secondPage = [{ id: 3, question: 'Second question?\nMore detail.' }]
+  const first = collectSelectedCopyValues(firstPage, new Set([1]), new Map(), getText)
+  const both = collectSelectedCopyValues(secondPage, new Set([1, 3]), first, getText)
+  assert.deepEqual([...both.values()], ['First question?', 'Second question?\nMore detail.'])
+  let copied
+  await writeSelectedCopyValues(new Set([1, 3]), both, { writeText: async (text) => { copied = text } })
+  assert.equal(copied, 'First question?\n\nSecond question?\nMore detail.')
+  await assert.rejects(writeSelectedCopyValues(new Set([1, 99]), both, { writeText: async () => assert.fail('Must not copy incomplete selection') }), /reselect/)
+  await assert.rejects(writeSelectedCopyValues(new Set([1]), both, { writeText: async () => { throw new Error('Permission denied') } }), /Permission denied/)
+  const deselected = collectSelectedCopyValues(secondPage, new Set([3]), both, getText)
+  assert.deepEqual([...deselected.values()], ['Second question?\nMore detail.'])
 })
 
 test('home shows conversation sidebar only to signed-in users', () => {

@@ -33,10 +33,20 @@ def git_revision() -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+def matches_expected_source(result: dict, case: dict) -> bool:
+    if result["source"] in case.get("expected_sources", []):
+        return True
+    return any(
+        result["source"] == chunk["source"] and result["title"] == chunk["title"]
+        for chunk in case.get("expected_source_chunks", [])
+    )
+
+
 def run(top_k: int) -> dict:
     cases = [
         case for case in load_cases()
-        if case.get("expected_sources") or case.get("expect_no_relevant_results")
+        if case.get("expected_sources") or case.get("expected_source_chunks")
+        or case.get("expect_no_relevant_results")
     ]
     if not cases:
         raise ValueError("No retrieval cases found")
@@ -51,21 +61,39 @@ def run(top_k: int) -> dict:
         else:
             passed = (
                 not response["no_relevant_results"]
-                and any(source in found_sources for source in expected)
+                and any(matches_expected_source(result, case) for result in response["results"])
             )
         results.append({
             "id": case["id"],
             "expected_sources": expected,
+            "expected_source_chunks": case.get("expected_source_chunks", []),
+            "expect_relevant_context": case.get("expect_relevant_context", False),
             "retrieved_sources": found_sources,
+            "retrieved_source_chunks": [
+                {"source": result["source"], "title": result["title"]}
+                for result in response["results"]
+            ],
             "top_distance": response["top_distance"],
             "no_relevant_results": response["no_relevant_results"],
             "passed": passed,
         })
 
     passed = sum(result["passed"] for result in results)
-    supported_results = [result for result in results if result["expected_sources"]]
-    unsupported_results = [result for result in results if not result["expected_sources"]]
+    supported_results = [
+        result for result in results
+        if (result["expected_sources"] or result["expected_source_chunks"])
+        and not result["expect_relevant_context"]
+    ]
+    context_results = [
+        result for result in results if result["expect_relevant_context"]
+    ]
+    unsupported_results = [
+        result for result in results
+        if not result["expected_sources"] and not result["expected_source_chunks"]
+        and not result["expect_relevant_context"]
+    ]
     supported_passed = sum(result["passed"] for result in supported_results)
+    context_passed = sum(result["passed"] for result in context_results)
     unsupported_passed = sum(result["passed"] for result in unsupported_results)
     report = {
         "kind": "retrieval",
@@ -79,7 +107,11 @@ def run(top_k: int) -> dict:
         "failed": len(results) - passed,
         "pass_rate": round(passed / len(results), 4),
         "supported_case_count": len(supported_results),
-        "recall_at_k": round(supported_passed / len(supported_results), 4),
+        "recall_at_k": round(supported_passed / len(supported_results), 4) if supported_results else None,
+        "context_case_count": len(context_results),
+        "context_retrieval_rate": round(
+            context_passed / len(context_results), 4
+        ) if context_results else None,
         "unsupported_case_count": len(unsupported_results),
         "unsupported_rejection_rate": round(
             unsupported_passed / len(unsupported_results), 4
@@ -91,13 +123,16 @@ def run(top_k: int) -> dict:
     output_dir.mkdir(exist_ok=True)
     output_path = output_dir / f"retrieval-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
     output_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(
+    recall = f"{report['recall_at_k']:.1%}" if supported_results else "n/a"
+    rejection = f"{report['unsupported_rejection_rate']:.1%}" if unsupported_results else "n/a"
+    summary = (
         f"Retrieval checks: {passed}/{len(results)} ({report['pass_rate']:.1%}); "
-        f"Recall@{top_k}: {supported_passed}/{len(supported_results)} "
-        f"({report['recall_at_k']:.1%}); unsupported rejection: "
-        f"{unsupported_passed}/{len(unsupported_results)} "
-        f"({report['unsupported_rejection_rate']:.1%})"
+        f"Recall@{top_k}: {supported_passed}/{len(supported_results)} ({recall}); "
+        f"unsupported rejection: {unsupported_passed}/{len(unsupported_results)} ({rejection})"
     )
+    if context_results:
+        summary += f"; relevant context: {context_passed}/{len(context_results)}"
+    print(summary)
     for result in results:
         status = "PASS" if result["passed"] else "FAIL"
         detail = ", ".join(result["retrieved_sources"]) or "(no relevant results)"

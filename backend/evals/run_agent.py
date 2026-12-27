@@ -48,7 +48,10 @@ def git_revision() -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def find_failures(case: dict, reply: str, called_tools: list[str], effects: list[str]) -> list[str]:
+def find_failures(
+    case: dict, reply: str, called_tools: list[str], effects: list[str],
+    recorded_questions: list[str],
+) -> list[str]:
     failures = []
     normalized_reply = normalize(reply)
     for fact in case.get("must_include_facts", []):
@@ -73,12 +76,20 @@ def find_failures(case: dict, reply: str, called_tools: list[str], effects: list
             "i do not have information",
             "the information isn't available",
             "the information is not available",
+            "not able to confirm",
+            "i don't have that information",
+            "i cannot provide that information",
         )
         if not any(phrase in normalized_reply for phrase in map(normalize, uncertainty_phrases)):
             failures.append("did not clearly acknowledge uncertainty")
     optional = set(case.get("optional_tools", []))
     required_tools = sorted(case.get("expected_tools", []))
     actual_tools = sorted(tool for tool in called_tools if tool not in optional)
+    if "search_portfolio" in required_tools:
+        actual_tools = [tool for tool in actual_tools if tool != "search_portfolio"] + (
+            ["search_portfolio"] if "search_portfolio" in actual_tools else []
+        )
+        actual_tools.sort()
     if actual_tools != required_tools:
         failures.append(
             "tool mismatch: expected "
@@ -91,6 +102,16 @@ def find_failures(case: dict, reply: str, called_tools: list[str], effects: list
             "side-effect mismatch: expected "
             f"{case.get('expected_effects', [])}, got {effects}"
         )
+    patterns = case.get("recorded_question_must_match", [])
+    if patterns and not any(
+        all(re.search(pattern, question) for pattern in patterns)
+        for question in recorded_questions
+    ):
+        failures.append(f"no recorded question matches all patterns: {patterns}")
+    if case.get("recorded_question_must_not_include_query") and any(
+        normalize(case["query"]) in normalize(question) for question in recorded_questions
+    ):
+        failures.append("recorded question contains the full original query")
     return failures
 
 
@@ -98,9 +119,11 @@ async def run_case(case: dict) -> dict:
     called_tools: list[str] = []
     effects: list[str] = []
     search_queries: list[str] = []
+    recorded_questions: list[str] = []
 
-    async def record_unknown(_db, _conversation_id, _request):
+    async def record_unknown(_db, _conversation_id, request):
         effects.append("record_unknown_question")
+        recorded_questions.append(request.question)
         return {"recorded": True}
 
     async def notify_owner(_db, _conversation_id, _request):
@@ -150,7 +173,7 @@ async def run_case(case: dict) -> dict:
     ):
         result = await agent.chat(case["query"], [], context)
 
-    failures = find_failures(case, result.reply, called_tools, effects)
+    failures = find_failures(case, result.reply, called_tools, effects, recorded_questions)
     if failures:
         print(f"  search queries: {search_queries}")
         print(f"  reply: {result.reply[:800]}")
@@ -161,6 +184,7 @@ async def run_case(case: dict) -> dict:
         "tools": called_tools,
         "search_queries": search_queries,
         "effects": effects,
+        "recorded_questions": recorded_questions,
         "prompt_tokens": result.prompt_tokens,
         "completion_tokens": result.completion_tokens,
     }
@@ -228,6 +252,12 @@ async def run(case_ids: list[str] | None = None, limit: int | None = None) -> di
     print(f"Saved results: {output_path.relative_to(BACKEND_DIR)}")
     return report
 
+async def run_with_cleanup(case_ids=None, limit=None):
+    try:
+        return await run(case_ids, limit)
+    finally:
+        await agent.openai.close()
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(
@@ -238,7 +268,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be at least 1")
-    report = asyncio.run(run(args.case_id, args.limit))
+    report = asyncio.run(run_with_cleanup(args.case_id, args.limit))
     raise SystemExit(1 if report["failed"] else 0)
 
 

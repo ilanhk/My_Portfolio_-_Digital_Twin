@@ -36,6 +36,7 @@ import ProjectManagementScreen from './features/projects/ProjectManagementScreen
 import EditProjectScreen from './features/projects/EditProjectScreen/EditProjectScreen'
 import AddProjectScreen from './features/projects/AddProjectScreen/AddProjectScreen'
 import AddProjectImagesScreen from './features/projects/AddProjectImagesScreen/AddProjectImagesScreen'
+import PrivacyScreen from './components/PrivacyScreen/PrivacyScreen'
 
 
 const router = createBrowserRouter(
@@ -49,6 +50,7 @@ const router = createBrowserRouter(
       <Route path="/email-verified" element={<EmailVerifiedScreen />} />
       <Route path="/chat" loader={() => redirect('/#chat')} />
       <Route path="/chat/:conversationId" loader={({ params }) => redirect(`/?conversation=${encodeURIComponent(params.conversationId ?? '')}#chat`)} />
+      <Route path="/privacy" element={<PrivacyScreen />} />
       
 
       <Route path="" element={<PrivateRoute />}>

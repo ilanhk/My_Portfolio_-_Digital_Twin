@@ -1,0 +1,45 @@
+.hero {
+  width: calc(100% - 2rem);
+  max-width: 1000px;
+  margin: 0 auto 1rem;
+  padding: 0.5rem 0 1rem;
+  text-align: left;
+}
+
+.kicker {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--text);
+}
+
+.title {
+  margin: 0.2rem 0 0.35rem;
+  font-size: 2.5rem;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+}
+
+.role {
+  margin: 0 0 0.75rem;
+  font-size: 1.15rem;
+  color: var(--text-h);
+}
+
+.lede {
+  max-width: 40rem;
+  margin: 0;
+  color: var(--text);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+@media (max-width: 1024px) {
+  .title {
+    font-size: 2rem;
+  }
+}

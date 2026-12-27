@@ -107,11 +107,16 @@ from the backend directory:
 ```
 
 This makes no OpenAI call. It reports Recall@3 for answerable questions and
-the rejection rate for unsupported questions, then saves a timestamped JSON
-report under `evals\results\`. Chroma uses cosine distance (lower is closer);
+the rejection rate for cases expecting no relevant results, then saves a
+timestamped JSON report under `evals\results\`. Cases marked
+`expect_relevant_context` measure retrieval of related documents separately
+when the requested fact is unsupported; the agent evaluation checks whether
+the answer acknowledges uncertainty. Chroma uses cosine distance (lower is closer);
 `search_portfolio` currently treats distances above `0.70` as not relevant.
 This is a provisional cutoff based on the current eval examples, so retest and
-adjust it when adding content or cases. For full agent checks, set
+adjust it when adding content or cases. Cases can list a specific indexed page
+in `expected_source_chunks` using its source path and title; other pages from
+the same PDF do not count as matches. For full agent checks, set
 `OPENAI_API_KEY` and run a small selection first:
 
 ```powershell
@@ -121,8 +126,13 @@ adjust it when adding content or cases. For full agent checks, set
 The agent runner uses OpenAI tokens. Database writes, notifications, and
 GitHub calls are mocked; it uses the local Chroma index for portfolio search.
 It checks expected tools and answer phrases, and saves token totals and
-pass/fail results under `evals\results\`. Review results after prompt/model
-changes; LLM answers can vary, and phrase-based checks need human review.
+pass/fail results under `evals\results\`. Recorded unknown questions are
+mocked and included verbatim in the report. Cases can check their content
+with `recorded_question_must_match` patterns and reject a copy of the full
+query with `recorded_question_must_not_include_query`. Multiple portfolio
+searches are accepted when search is required. Review results after
+prompt/model changes; LLM answers can vary, and phrase-based checks need
+human review.
 
 ### Latest results
 

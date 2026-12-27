@@ -17,6 +17,13 @@ import {
 } from '../state/chatHooks'
 import styles from './ChatScreen.module.css'
 
+const SUGGESTED_PROMPTS = [
+  "Summarize Ilan's experience in 30 seconds",
+  'What did you ship at Cibus?',
+  'How does this digital twin work?',
+  'Are you open to full-stack or backend roles?',
+]
+
 export default function ChatScreen({ historyEnabled = false }: { historyEnabled?: boolean }) {
   const [text, setText] = useState('')
   const messagesRef = useRef<HTMLDivElement>(null)
@@ -47,14 +54,14 @@ export default function ChatScreen({ historyEnabled = false }: { historyEnabled?
     if (container) container.scrollTop = container.scrollHeight
   }, [messages, status])
 
-  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!text.trim() || status === 'loading' || !historyLoaded) return
+  async function sendChatMessage(raw: string) {
+    const message = raw.trim()
+    if (!message || status === 'loading' || !historyLoaded) return
 
     const keyAtSubmit = location.key
     const userAtSubmit = store.getState().authReducer.user?.id
     const signedIn = store.getState().authReducer.isAuthenticated
-    const pending = sendMessage({ message: text.trim() })
+    const pending = sendMessage({ message })
     setText('')
     const action = await pending
     if (!signedIn) return
@@ -84,11 +91,36 @@ export default function ChatScreen({ historyEnabled = false }: { historyEnabled?
     }
   }
 
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
+    await sendChatMessage(text)
+  }
+
+  const showSuggestions =
+    messages.length === 0 && historyLoaded && status !== 'loading' && status !== 'loadingHistory'
+
   return (
     <section id="chat" className={styles.chat}>
       <h2 className={styles.chat_title}>Chat with my digital twin</h2>
 
       <div ref={messagesRef} className={styles.messages} aria-live="polite">
+        {showSuggestions && (
+          <div className={styles.suggestions}>
+            <p className={styles.suggestionsLabel}>Try a question</p>
+            <div className={styles.suggestionList}>
+              {SUGGESTED_PROMPTS.map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  className={styles.suggestion}
+                  onClick={() => void sendChatMessage(prompt)}
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {messages.map((message, index) => (
           <div
             key={index}

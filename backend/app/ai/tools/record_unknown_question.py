@@ -33,7 +33,7 @@ RECORD_UNKNOWN_QUESTION_TOOL = {
     "function": {
         "name": "record_unknown_question",
         "description": (
-            "Record a visitor's question when the available sources do not "
+            "Record a visitor's specific unanswered fact when the available sources do not "
             "contain enough information to answer it. Do not invent an answer."
         ),
         "parameters": {

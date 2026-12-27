@@ -89,9 +89,9 @@ SEARCH_PORTFOLIO_TOOL = {
             "Search the owner's project write-ups, career stories, role "
             "descriptions and FAQs. Use it before answering questions about "
             "their experience, projects, or past work. Each result includes "
-            "a cosine distance; lower is more relevant. If no_relevant_results "
-            "is true, or the results don't support the requested fact, do not "
-            "answer from memory: record the question and say you don't know."
+            "a cosine distance; lower is more relevant. Use supported results "
+            "to answer what you can. Do not invent unsupported facts; identify "
+            "specific gaps after searching for the relevant information."
         ),
         "parameters": {
             "type": "object",

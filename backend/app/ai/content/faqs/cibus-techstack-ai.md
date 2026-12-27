@@ -3,7 +3,7 @@ type: faq
 title: Tech stack and AI tool use at Cibus
 company: Cibus
 themes: [tech stack, tools, ai usage, data security, documentation, sql]
-skills: [jira, servicenow, mssql, postman, datadog, confluence, sql, microsoft copilot, claude, gemini]
+skills: [jira, servicenow, mssql, postman, datadog, confluence, sql, azure devops, microsoft copilot, claude, gemini]
 ---
 # Tech stack and AI tools at Cibus
 

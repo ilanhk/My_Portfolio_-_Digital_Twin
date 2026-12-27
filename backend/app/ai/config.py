@@ -12,7 +12,7 @@ DAILY_TOKEN_LIMIT = int(os.getenv("DAILY_TOKEN_LIMIT", "200000"))
 MAX_TOOL_ITERATIONS = 5
 MAX_COMPLETION_TOKENS = 800
 MAX_HISTORY_MESSAGES = 20
-MAX_MESSAGE_CHARS = 2000
+MAX_MESSAGE_CHARS = 6000
 
 # These values are public: the agent may share them with any visitor.
 PUBLIC_EMAIL: str | None = os.getenv("PUBLIC_EMAIL")

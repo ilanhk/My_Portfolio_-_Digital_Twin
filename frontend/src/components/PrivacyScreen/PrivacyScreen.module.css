@@ -1,0 +1,29 @@
+.privacyScreen {
+  width: calc(100% - 2rem);
+  max-width: 42rem;
+  margin: 0 auto 3rem;
+  text-align: left;
+}
+
+.privacyScreen h1 {
+  font-size: 2rem;
+  margin: 1rem 0 1rem;
+}
+
+.privacyScreen h2 {
+  margin: 1.5rem 0 0.5rem;
+}
+
+.privacyScreen p {
+  margin: 0 0 0.75rem;
+  color: var(--text);
+}
+
+.privacyScreen a {
+  color: #0756ad;
+}
+
+.updated {
+  margin-top: 1.5rem;
+  font-size: 0.9rem;
+}

@@ -23,7 +23,7 @@ export default function UnknownQuestionsScreen() {
   return (
     <div>
       <h2>Unknown Questions</h2>
-      <AdminTable columns={columns} searchLabel="Question" autoRowHeight {...table} />
+      <AdminTable columns={columns} searchLabel="Question" getCopyText={(row) => row.question} autoRowHeight {...table} />
     </div>
   )
 }
