@@ -7,9 +7,12 @@ import {
   selectConversationsError,
   selectConversationsHasMore,
   selectConversationStats,
-  selectConversationStatsStatus
+  selectConversationStatsStatus,
+  selectMessagesPerConversation,
+  selectMessagesPerConversationStatus,
+  selectMessagesPerConversationError,
 } from './conversationsSelectors'
-import { loadConversations , loadConversationStats, generateConversationTitle } from './conversationsSlice'
+import { loadConversations, loadConversationStats, loadMessagesPerConversation, generateConversationTitle } from './conversationsSlice'
 import type { Range } from '../../../components/TimeSeriesBarChart/TimeSeriesBarChart'
 
 
@@ -21,6 +24,14 @@ export const useSelectConversationsHasMore = () => useSelector(selectConversatio
 
 export const useSelectConversationStats = () => useSelector(selectConversationStats)
 export const useSelectConversationStatsStatus = () => useSelector(selectConversationStatsStatus)
+export const useSelectMessagesPerConversation = () => useSelector(selectMessagesPerConversation)
+export const useSelectMessagesPerConversationStatus = () => useSelector(selectMessagesPerConversationStatus)
+export const useSelectMessagesPerConversationError = () => useSelector(selectMessagesPerConversationError)
+
+export const useLoadMessagesPerConversation = () => {
+  const dispatch = useDispatch<AppDispatch>()
+  return useCallback(() => dispatch(loadMessagesPerConversation()), [dispatch])
+}
 
 export const useLoadConversations = () => {
   const dispatch = useDispatch<AppDispatch>()

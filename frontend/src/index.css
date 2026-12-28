@@ -73,8 +73,21 @@
 body {
   margin: 0;
   font-family: var(--font-app);
+  overflow-wrap: anywhere;
 }
 
+input,
+textarea,
+select {
+  max-width: 100%;
+  min-width: 0;
+}
+
+button,
+[role="button"] {
+  min-width: 44px;
+  min-height: 44px;
+}
 h1,
 h2 {
   font-family: var(--heading);

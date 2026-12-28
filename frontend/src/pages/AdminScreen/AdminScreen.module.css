@@ -1,0 +1,17 @@
+.chartsContainer {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  grid-auto-rows: minmax(320px, 1fr);
+  max-width: 816px;
+  gap: 16px;
+}
+
+.chartsContainer > * {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  overflow-wrap: anywhere;
+}

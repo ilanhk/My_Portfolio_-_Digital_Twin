@@ -5,6 +5,7 @@ import type { DataPoint, Range } from '../../../components/TimeSeriesBarChart/Ti
 import type { RootState } from '../../../app/store'
 
 export type Conversation = { id: number; title: string; title_generated: boolean; updated_at: string }
+export type MessagesPerConversation = { conversation_id: string; count: number }
 const pageSize = 50
 
 export const loadConversations = createAsyncThunk(
@@ -22,6 +23,11 @@ export const loadConversationStats = createAsyncThunk(
   (range: Range) => request<DataPoint[]>(`/conversations/analytics?range=${range}`),
 )
 
+export const loadMessagesPerConversation = createAsyncThunk(
+  'conversations/loadMessagesPerConversation',
+  () => request<MessagesPerConversation[]>('/conversations/analytics/messages-per-conversation'),
+)
+
 type ConversationsState = {
   items: Conversation[]
   status: 'idle' | 'loading' | 'succeeded' | 'failed'
@@ -33,6 +39,10 @@ type ConversationsState = {
   stats: DataPoint[]
   statsStatus: 'idle' | 'loading' | 'succeeded' | 'failed'
   statsRequestId: string | null
+  messagesPerConversation: MessagesPerConversation[]
+  messagesPerConversationStatus: 'idle' | 'loading' | 'succeeded' | 'failed'
+  messagesPerConversationError: string | null
+  messagesPerConversationRequestId: string | null
 }
 
 const initialState: ConversationsState = {
@@ -41,6 +51,10 @@ const initialState: ConversationsState = {
   stats: [], 
   statsStatus: 'idle', 
   statsRequestId: null,
+  messagesPerConversation: [],
+  messagesPerConversationStatus: 'idle',
+  messagesPerConversationError: null,
+  messagesPerConversationRequestId: null,
 }
 
 const conversationsSlice = createSlice({
@@ -104,6 +118,24 @@ const conversationsSlice = createSlice({
       .addCase(loadConversationStats.rejected, (state, action) => {
         if (state.statsRequestId !== action.meta.requestId) return
         state.statsStatus = 'failed'
+      })
+      .addCase(loadMessagesPerConversation.pending, (state, action) => {
+        state.messagesPerConversation = []
+        state.messagesPerConversationStatus = 'loading'
+        state.messagesPerConversationError = null
+        state.messagesPerConversationRequestId = action.meta.requestId
+      })
+      .addCase(loadMessagesPerConversation.fulfilled, (state, action) => {
+        if (state.messagesPerConversationRequestId !== action.meta.requestId) return
+        state.messagesPerConversation = action.payload
+        state.messagesPerConversationStatus = 'succeeded'
+        state.messagesPerConversationRequestId = null
+      })
+      .addCase(loadMessagesPerConversation.rejected, (state, action) => {
+        if (state.messagesPerConversationRequestId !== action.meta.requestId) return
+        state.messagesPerConversationStatus = 'failed'
+        state.messagesPerConversationError = action.error.message ?? 'Could not load messages per conversation'
+        state.messagesPerConversationRequestId = null
       })
       .addMatcher(isAnyOf(logout.fulfilled, verify2FA.fulfilled), () => initialState)
   },

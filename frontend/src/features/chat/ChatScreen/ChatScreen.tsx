@@ -27,6 +27,7 @@ const SUGGESTED_PROMPTS = [
 export default function ChatScreen({ historyEnabled = false }: { historyEnabled?: boolean }) {
   const [text, setText] = useState('')
   const messagesRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const messages = useSelectChatMessages()
   const status = useSelectChatStatus()
   const error = useSelectChatError()
@@ -146,7 +147,23 @@ export default function ChatScreen({ historyEnabled = false }: { historyEnabled?
                 <p>{message.content}</p>
               )}
             </div>
-            {message.replyFailed && <small className={styles.replyFailed}>No reply received</small>}
+            {message.replyFailed && (
+              <div className={styles.replyFailed}>
+                <small>No reply received. The message may have been received; check before resending.</small>
+                <button
+                  type="button"
+                  className={styles.retry}
+                  disabled={!!text.trim() || status === 'loading' || !historyLoaded}
+                  onClick={() => {
+                    setText(message.content)
+                    inputRef.current?.focus()
+                  }}
+                >
+                  Edit and retry
+                </button>
+                {!!text.trim() && <small>Clear the draft to retry this message.</small>}
+              </div>
+            )}
           </div>
         ))}
         {status === 'loadingHistory' && <p>Loading conversation...</p>}
@@ -167,6 +184,7 @@ export default function ChatScreen({ historyEnabled = false }: { historyEnabled?
 
       <form className={styles.form} onSubmit={handleSubmit}>
         <textarea
+          ref={inputRef}
           aria-label="Your message"
           placeholder="Type a message (Shift+Enter for a new line)"
           rows={2}

@@ -1,15 +1,24 @@
 import { useCallback } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import type { AppDispatch } from '../../../app/store'
-import { deleteVisitor, getVisitor, getVisitors, updateVisitor } from './visitorsSlice'
+import type { Range } from '../../../components/TimeSeriesBarChart/TimeSeriesBarChart'
+import { deleteVisitor, getVisitor, getVisitors, loadVisitorStats, updateVisitor } from './visitorsSlice'
 import type { VisitorPage, VisitorUpdate } from './visitorsSlice'
-import { selectVisitor, selectVisitors, selectVisitorsError, selectVisitorsNeedRefresh, selectVisitorsStatus } from './visitorsSelectors'
+import { selectVisitor, selectVisitors, selectVisitorsError, selectVisitorsNeedRefresh, selectVisitorsStatus, selectVisitorStats, selectVisitorStatsStatus, selectVisitorStatsError } from './visitorsSelectors'
 
 export const useSelectVisitors = () => useSelector(selectVisitors)
 export const useSelectVisitor = () => useSelector(selectVisitor)
 export const useSelectVisitorsStatus = () => useSelector(selectVisitorsStatus)
 export const useSelectVisitorsError = () => useSelector(selectVisitorsError)
 export const useSelectVisitorsNeedRefresh = () => useSelector(selectVisitorsNeedRefresh)
+export const useSelectVisitorStats = () => useSelector(selectVisitorStats)
+export const useSelectVisitorStatsStatus = () => useSelector(selectVisitorStatsStatus)
+export const useSelectVisitorStatsError = () => useSelector(selectVisitorStatsError)
+
+export const useLoadVisitorStats = () => {
+  const dispatch = useDispatch<AppDispatch>()
+  return useCallback((range: Range) => dispatch(loadVisitorStats(range)), [dispatch])
+}
 
 export const useGetVisitors = () => {
   const dispatch = useDispatch<AppDispatch>()

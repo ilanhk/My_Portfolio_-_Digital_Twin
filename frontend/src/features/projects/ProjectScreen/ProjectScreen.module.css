@@ -2,3 +2,9 @@
   padding: 2rem 1rem;
   scroll-margin-top: 5rem;
 }
+
+@media (max-width: 700px) {
+  .projects {
+    scroll-margin-top: 9rem;
+  }
+}

@@ -6,6 +6,13 @@
   margin-bottom: 1rem;
 }
 
+@media (max-width: 600px) {
+  .search > * {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
 .message {
   text-align: left;
   overflow-wrap: anywhere;

@@ -61,7 +61,7 @@ export default function Header() {
             <Button color="inherit" component={Link} to="/">Ilan Lieberman Portfolio</Button>
           </Box>
 
-          <Box className={styles.navigation}>
+          <Box component="nav" aria-label="Primary navigation" className={styles.navigation}>
             <Button color="inherit" href="/#chat">Chat</Button>
             <Button color="inherit" href="/#projects">Projects</Button>
           </Box>

@@ -2,19 +2,26 @@
   --accent: #1f6f78;
   width: 100%;
   padding: 16px;
+  box-sizing: border-box;
 }
 .toggle {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 16px;
 }
 .button {
+  min-height: 44px;
   padding: 6px 14px;
   border: 1px solid var(--accent);
   border-radius: 6px;
   background: transparent;
   color: var(--accent);
   cursor: pointer;
+}
+.button:focus-visible {
+  outline: 3px solid #006ce4;
+  outline-offset: 2px;
 }
 .button[aria-pressed="true"] {
   background: var(--accent);

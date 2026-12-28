@@ -5,6 +5,7 @@ import {
   useSelectConversationStats,
   useSelectConversationStatsStatus,
 } from '../state/conversationsHooks'
+import styles from './ConversationTrafficChart.module.css'
 
 export function ConversationTrafficChart() {
   const [range, setRange] = useState<Range>('day')
@@ -17,14 +18,18 @@ export function ConversationTrafficChart() {
   }, [loadStats, range])
 
   return (
-    <TimeSeriesBarChart
-      title="New conversations"
-      color="#6b4fa0"
-      data={stats}
-      range={range}
-      onRangeChange={setRange}
-      loading={statsStatus === 'idle' || statsStatus === 'loading'}
-      error={statsStatus === 'failed'}
-    />
+    <div className={styles.card}>
+        <TimeSeriesBarChart
+          height={150}
+          title="Conversations Created: "
+          color="#6b4fa0"
+          data={stats}
+          range={range}
+          onRangeChange={setRange}
+          loading={statsStatus === 'idle' || statsStatus === 'loading'}
+          error={statsStatus === 'failed'}
+          onRetry={() => { void loadStats(range) }}
+        />
+    </div>
   )
 }

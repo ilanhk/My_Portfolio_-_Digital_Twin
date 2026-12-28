@@ -25,9 +25,9 @@ export default function AdminLayout() {
           </NavLink>
         ))}
       </nav>
-      <main className={styles.content}>
+      <div className={styles.content}>
         <Outlet />
-      </main>
+      </div>
     </div>
   )
 }

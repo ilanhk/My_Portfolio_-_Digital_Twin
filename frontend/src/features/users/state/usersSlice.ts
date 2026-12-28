@@ -3,6 +3,7 @@ import { request, write } from '../../../app/api'
 import { pageQuery } from '../../../app/pagination'
 import type { SearchPage } from '../../../app/pagination'
 import type { RootState } from '../../../app/store'
+import type { DataPoint, Range } from '../../../components/TimeSeriesBarChart/TimeSeriesBarChart'
 import { getCurrentUser, logout, setCurrentUser, verify2FA } from '../../auth/state/authSlice'
 import type { User } from '../../auth/state/authSlice'
 
@@ -16,6 +17,9 @@ export const getUsers = createAsyncThunk('users/list', (page: UserPage = {}) =>
   request<User[]>(`/users/${pageQuery(page)}`),
 )
 export const getUser = createAsyncThunk('users/get', (id: number) => request<User>(`/users/${id}`))
+export const loadUserStats = createAsyncThunk('users/loadStats', (range: Range) =>
+  request<DataPoint[]>(`/users/analytics?range=${range}`),
+)
 export const updateUser = createAsyncThunk<User, { id: number; body: UserUpdate }, { state: RootState }>(
   'users/update',
   async ({ id, body }, { dispatch, getState }) => {
@@ -38,9 +42,14 @@ type UsersState = {
   activeRequests: Record<string, true>
   revision: number
   listRequest: { id: string; revision: number } | null
+  stats: DataPoint[]
+  statsStatus: 'idle' | 'loading' | 'succeeded' | 'failed'
+  statsError: string | null
+  statsRequestId: string | null
 }
 const initialState: UsersState = {
   items: [], selected: null, status: 'idle', error: null, activeRequests: {}, revision: 0, listRequest: null,
+  stats: [], statsStatus: 'idle', statsError: null, statsRequestId: null,
 }
 
 const usersSlice = createSlice({
@@ -71,6 +80,24 @@ const usersSlice = createSlice({
         state.items = state.items.filter((user) => user.id !== action.payload)
         if (state.selected?.id === action.payload) state.selected = null
         state.revision++
+      })
+      .addCase(loadUserStats.pending, (state, action) => {
+        state.stats = []
+        state.statsStatus = 'loading'
+        state.statsError = null
+        state.statsRequestId = action.meta.requestId
+      })
+      .addCase(loadUserStats.fulfilled, (state, action) => {
+        if (state.statsRequestId !== action.meta.requestId) return
+        state.stats = action.payload
+        state.statsStatus = 'succeeded'
+        state.statsRequestId = null
+      })
+      .addCase(loadUserStats.rejected, (state, action) => {
+        if (state.statsRequestId !== action.meta.requestId) return
+        state.statsStatus = 'failed'
+        state.statsError = action.error.message ?? 'Could not load user statistics'
+        state.statsRequestId = null
       })
       .addCase(getCurrentUser.rejected, (_, action) => {
         if (action.payload === 'unauthenticated') return initialState

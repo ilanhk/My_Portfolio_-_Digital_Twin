@@ -1,5 +1,7 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import Interval, cast, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_owner
@@ -49,6 +51,25 @@ async def list_visitors(
         }
         for visitor in result.scalars().all()
     ]
+
+
+# new visitors created by day, week, month
+@router.get("/analytics", dependencies=[Depends(get_owner)])
+async def get_new_visitors(
+    range: Literal["day", "week", "month"] = "day",
+    db: AsyncSession = Depends(get_db),
+):
+    unit = literal(range, literal_execute=True)  # safe: Literal limits the values
+    period = func.date_trunc(unit, Visitor.created_at)
+    start = func.date_trunc(unit, func.now()) - cast(literal(f"11 {range}", literal_execute=True), Interval)
+
+    result = await db.execute(
+        select(period.label("period"), func.count().label("total"))
+        .where(Visitor.created_at >= start)
+        .group_by(period)
+        .order_by(period)
+    )
+    return [{"date": row.period.strftime("%Y-%m-%d"), "count": row.total} for row in result.fetchall()]
 
 
 @router.get("/{visitor_id}")

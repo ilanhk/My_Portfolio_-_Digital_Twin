@@ -1,0 +1,13 @@
+.card {
+  max-width: 400px;
+  min-width: 0;
+  margin-block: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+.card > section {
+  box-sizing: border-box;
+}

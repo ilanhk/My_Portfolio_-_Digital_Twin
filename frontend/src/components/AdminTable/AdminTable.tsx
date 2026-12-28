@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Alert, Box, Button, Paper, Stack, TextField } from '@mui/material'
+import { Alert, Box, Button, Paper, Stack, TextField, useMediaQuery } from '@mui/material'
 import { DataGrid, GRID_CHECKBOX_SELECTION_FIELD } from '@mui/x-data-grid'
 import type { GridColDef, GridPaginationModel, GridRowId, GridRowSelectionModel, GridValidRowModel } from '@mui/x-data-grid'
 import { collectSelectedCopyValues, writeSelectedCopyValues } from './copySelection'
+import ResponsiveAdminRows from './ResponsiveAdminRows'
 
 export type AdminSearch = { search: string; id?: number }
 
@@ -41,6 +42,37 @@ export default function AdminTable<Row extends GridValidRowModel & { id: number 
   const [copyError, setCopyError] = useState('')
   const [copying, setCopying] = useState(false)
   const paginationMeta = useMemo(() => ({ hasNextPage: pagination?.hasNextPage ?? false }), [pagination?.hasNextPage])
+  const isMobile = useMediaQuery('(max-width: 600px)')
+  const tableRef = useRef<HTMLDivElement>(null)
+  const [tableWidth, setTableWidth] = useState(0)
+  const minimumGridWidth = columns.reduce((width, column) =>
+    width + (column.flex ? column.minWidth ?? 100 : column.width ?? 100), onDelete || getCopyText ? 74 : 24)
+
+  useEffect(() => {
+    const element = tableRef.current
+    if (!element) return
+    const measure = () => setTableWidth(element.clientWidth)
+    measure()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure)
+      return () => window.removeEventListener('resize', measure)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  function changeSelection(ids: Set<GridRowId>) {
+    setSelection({ type: 'include', ids })
+    setSelectedCopyValues((previous) => collectSelectedCopyValues(rows, ids, previous, getCopyText))
+    setCopyMessage('')
+    setCopyError('')
+  }
+
+  function changePage(model: GridPaginationModel) {
+    if (!getCopyText) changeSelection(new Set())
+    pagination?.onChange(model)
+  }
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -112,9 +144,9 @@ export default function AdminTable<Row extends GridValidRowModel & { id: number 
   }
 
   return (
-    <Paper sx={{ width: '100%', p: 2 }}>
+    <Paper sx={{ width: '100%', minWidth: 0, boxSizing: 'border-box', p: { xs: 1, sm: 2 } }}>
       {(onSearch || onDelete || getCopyText) && <Box component="form" onSubmit={search}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
+        <Stack direction={{ xs: 'column', lg: 'row' }} useFlexGap spacing={2} sx={{ mb: 2, flexWrap: 'wrap', '& button': { minHeight: 44 }, '& > *': { minWidth: 0 } }}>
           {onSearch && <>
             <TextField label={searchLabel} value={text} onChange={(event) => setText(event.target.value)} slotProps={{ htmlInput: { maxLength: 200 } }} />
             <TextField label="ID" value={id} onChange={(event) => setId(event.target.value)} error={!!searchError} helperText={searchError} />
@@ -132,7 +164,20 @@ export default function AdminTable<Row extends GridValidRowModel & { id: number 
       {deleteError && <Alert severity="error" sx={{ mb: 2 }}>{deleteError}</Alert>}
       {copyError && <Alert severity="error" role="alert" sx={{ mb: 2 }}>{copyError}</Alert>}
       {copyMessage && <Alert severity="success" role="status" sx={{ mb: 2 }}>{copyMessage}</Alert>}
-      <Box sx={{ height: 500, width: '100%' }}>
+      <Box ref={tableRef} sx={{ width: '100%', minWidth: 0 }}>
+        {isMobile && tableWidth < minimumGridWidth ? (
+          <ResponsiveAdminRows
+            columns={columns}
+            rows={rows}
+            selected={selection.ids}
+            selectable={!!onDelete || !!getCopyText}
+            busy={loading || deleting}
+            hasError={!!error}
+            onSelectionChange={changeSelection}
+            onRowClick={onRowClick}
+            pagination={pagination && { ...pagination, onChange: changePage }}
+          />
+        ) : <Box sx={{ height: 500, width: '100%' }}>
         <DataGrid<Row>
           rows={rows}
           columns={columns}
@@ -145,10 +190,7 @@ export default function AdminTable<Row extends GridValidRowModel & { id: number 
           disableColumnSorting={!!pagination}
           rowSelectionModel={selection}
           onRowSelectionModelChange={(next) => {
-            setSelection(next)
-            setSelectedCopyValues((previous) => collectSelectedCopyValues(rows, next.ids, previous, getCopyText))
-            setCopyMessage('')
-            setCopyError('')
+            changeSelection(next.ids)
           }}
           onRowClick={(params, event) => {
             if (!onRowClick || loading || deleting) return
@@ -171,13 +213,11 @@ export default function AdminTable<Row extends GridValidRowModel & { id: number 
               : pagination.model.page * pagination.model.pageSize + rows.length,
             paginationMeta,
             paginationModel: pagination.model,
-            onPaginationModelChange: (model: GridPaginationModel) => {
-              if (!getCopyText) setSelection({ type: 'include', ids: new Set() })
-              pagination.onChange(model)
-            },
+            onPaginationModelChange: changePage,
             pageSizeOptions: [10, 25, 50],
           } : {})}
         />
+        </Box>}
       </Box>
     </Paper>
   )

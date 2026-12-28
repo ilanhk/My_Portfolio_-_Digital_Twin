@@ -58,6 +58,20 @@ class OwnerViewTests(unittest.TestCase):
         result.scalars.return_value.all.return_value = rows
         self.db.execute.return_value = result
 
+    def test_user_analytics_routes_before_user_id_and_requires_owner(self):
+        path = "/users/analytics"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.authenticate_as("user")
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.authenticate_as()
+        self.result(rows=[SimpleNamespace(period=datetime(2026, 12, 28), total=2)])
+
+        response = self.client.get(path, params={"range": "week"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [{"date": "2026-12-28", "count": 2}])
+        self.assertEqual(self.client.get(path, params={"range": "year"}).status_code, 422)
+        self.assertEqual(self.client.get("/users/123").status_code, 404)
+
     def test_owner_endpoints_reject_anonymous_and_regular_users(self):
         paths = (
             "/conversations/",

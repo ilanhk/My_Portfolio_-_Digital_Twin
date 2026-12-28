@@ -1,6 +1,4 @@
 import logging
-from typing import Literal
-
 from fastapi import APIRouter, Depends, HTTPException, Query
 from openai import OpenAIError
 from sqlalchemy import text
@@ -16,6 +14,7 @@ from app.chat.limits import check_rate_limit, tokens_used_today
 from app.database import get_db
 from app.users.models import User
 from app.conversations.models import Conversation
+from app.messages.models import Message
 
 
 router = APIRouter(
@@ -152,6 +151,44 @@ async def list_conversations(
     return [row._mapping for row in result.fetchall()]
 
 
+# new conversations created by day, week, month
+@router.get("/analytics", dependencies=[Depends(get_owner)])
+async def get_new_conversations(
+    range: Literal["day", "week", "month"] = "day",
+    db: AsyncSession = Depends(get_db),
+):
+    unit = literal(range, literal_execute=True)  # safe: Literal limits the values
+    period = func.date_trunc(unit, Conversation.created_at)
+    start = func.date_trunc(unit, func.now()) - cast(literal(f"11 {range}", literal_execute=True), Interval)
+
+    result = await db.execute(
+        select(period.label("period"), func.count().label("total"))
+        .where(Conversation.created_at >= start)
+        .group_by(period)
+        .order_by(period)
+    )
+    return [{"date": row.period.strftime("%Y-%m-%d"), "count": row.total} for row in result.fetchall()]
+
+@router.get("/analytics/messages-per-conversation", dependencies=[Depends(get_owner)])
+async def messages_per_conversation(db: AsyncSession = Depends(get_db)):
+    query = (
+        select(
+            Conversation.id.label("conversation_id"),
+            func.count(Message.id).label("count"),
+        )
+        .outerjoin(Message, Message.conversation_id == Conversation.id)
+        .group_by(Conversation.id, Conversation.created_at)
+        .order_by(Conversation.created_at.desc(), Conversation.id.desc())
+        .limit(20)
+    )
+
+    result = await db.execute(query)
+    return [
+        {"conversation_id": str(row.conversation_id), "count": row.count}
+        for row in result.fetchall()
+    ]
+
+
 @router.get("/{conversation_id}", dependencies=[Depends(get_owner)])
 async def get_conversation(
     conversation_id: int,
@@ -171,20 +208,3 @@ async def get_conversation(
     return conversation._mapping
 
 
-# new conversations created by day, week, month
-@router.get("/analytics", dependencies=[Depends(get_owner)])
-async def get_new_conversations(
-    range: Literal["day", "week", "month"] = "day",
-    db: AsyncSession = Depends(get_db),
-):
-    unit = literal(range, literal_execute=True)  # safe: Literal limits the values
-    period = func.date_trunc(unit, Conversation.created_at)
-    start = func.date_trunc(unit, func.now()) - cast(literal(f"11 {range}", literal_execute=True), Interval)
-
-    result = await db.execute(
-        select(period.label("period"), func.count().label("total"))
-        .where(Conversation.created_at >= start)
-        .group_by(period)
-        .order_by(period)
-    )
-    return [{"date": row.period.strftime("%Y-%m-%d"), "count": row.total} for row in result.fetchall()]

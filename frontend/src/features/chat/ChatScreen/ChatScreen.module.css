@@ -23,6 +23,7 @@
 }
 
 .bubble {
+  box-sizing: border-box;
   max-width: 75%;
   padding: 0.6rem 1rem;
   border-radius: 18px;
@@ -60,10 +61,25 @@
   text-decoration: underline;
 }
 
+.messageContent img {
+  max-width: 100%;
+  height: auto;
+}
+
+.messageContent pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.messageContent table {
+  width: 100%;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
 .user {
   align-self: flex-end;
-  background: #0084ff; 
-  /* #0084ff */
+  background: #005fc4;
   color: white;
 }
 
@@ -75,8 +91,26 @@
 }
 
 .replyFailed {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   margin-top: 0.25rem;
+}
+
+.retry {
+  min-height: 44px;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.retry:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .form {
@@ -124,6 +158,7 @@
 
 .suggestion {
   max-width: 100%;
+  min-height: 44px;
   padding: 0.5rem 0.85rem;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -135,8 +170,21 @@
   cursor: pointer;
 }
 
-.suggestion:hover,
-.suggestion:focus-visible {
+.suggestion:hover {
   border-color: var(--accent-border);
-  outline: none;
+}
+
+.suggestion:focus-visible {
+  outline: 3px solid #006ce4;
+  outline-offset: 2px;
+}
+
+@media (max-width: 700px) {
+  .chat {
+    scroll-margin-top: 9rem;
+  }
+
+  .bubble {
+    max-width: 90%;
+  }
 }

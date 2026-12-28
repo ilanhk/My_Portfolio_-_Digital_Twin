@@ -8,3 +8,6 @@ export const selectConversationsHasMore = createSelector([conversationsState], (
 
 export const selectConversationStats = createSelector([conversationsState], (state) => state.stats)
 export const selectConversationStatsStatus = createSelector([conversationsState], (state) => state.statsStatus)
+export const selectMessagesPerConversation = createSelector([conversationsState], (state) => state.messagesPerConversation)
+export const selectMessagesPerConversationStatus = createSelector([conversationsState], (state) => state.messagesPerConversationStatus)
+export const selectMessagesPerConversationError = createSelector([conversationsState], (state) => state.messagesPerConversationError)

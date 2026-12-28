@@ -38,3 +38,7 @@
 .submit.submit {
   margin-bottom: 1rem;
 }
+
+@media (max-width: 480px) {
+  .form.form { padding: 1rem; margin-block: 2rem; }
+}

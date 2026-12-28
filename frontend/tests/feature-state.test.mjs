@@ -6,6 +6,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
+import { createTheme, ThemeProvider } from '@mui/material/styles'
 
 let server
 let store
@@ -13,9 +14,13 @@ let auth
 let chat
 let conversations
 let ConversationsSideBar
+let MessagesPerConversationsChart
+let UsersCreatedChart
+let VisitorsCreatedChart
 let HomeScreen
 let ChatViewerScreen
 let AdminTable
+let ResponsiveAdminRows
 let collectSelectedCopyValues
 let writeSelectedCopyValues
 let UnknownQuestionsScreen
@@ -37,9 +42,13 @@ before(async () => {
   chat = await server.ssrLoadModule('/src/features/chat/state/chatSlice.ts')
   conversations = await server.ssrLoadModule('/src/features/conversations/state/conversationsSlice.ts')
   ;({ default: ConversationsSideBar } = await server.ssrLoadModule('/src/features/conversations/ConversationsSideBar/ConversationsSideBar.tsx'))
+  ;({ MessagesPerConversationsChart } = await server.ssrLoadModule('/src/features/conversations/MessagesPerConversationsChart/MessagesPerConversationsChart.tsx'))
+  ;({ UsersCreatedChart } = await server.ssrLoadModule('/src/features/users/UsersCreatedChart/UsersCreatedChart.tsx'))
+  ;({ VisitorsCreatedChart } = await server.ssrLoadModule('/src/features/visitors/VisitorsCreatedChart/VisitorsCreatedChart.tsx'))
   ;({ default: HomeScreen } = await server.ssrLoadModule('/src/pages/HomeScreen/HomeScreen.tsx'))
   ;({ default: ChatViewerScreen } = await server.ssrLoadModule('/src/features/chat/ChatViewerScreen/ChatViewerScreen.tsx'))
   ;({ default: AdminTable } = await server.ssrLoadModule('/src/components/AdminTable/AdminTable.tsx'))
+  ;({ default: ResponsiveAdminRows } = await server.ssrLoadModule('/src/components/AdminTable/ResponsiveAdminRows.tsx'))
   ;({ collectSelectedCopyValues, writeSelectedCopyValues } = await server.ssrLoadModule('/src/components/AdminTable/copySelection.ts'))
   ;({ default: UnknownQuestionsScreen } = await server.ssrLoadModule('/src/features/unknownQuestions/UnknownQuestionsScreen/UnknownQuestionsScreen.tsx'))
   projects = await server.ssrLoadModule('/src/features/projects/state/projectsSlice.ts')
@@ -48,6 +57,193 @@ before(async () => {
   unknownQuestions = await server.ssrLoadModule('/src/features/unknownQuestions/state/unknownQuestionsSlice.ts')
   unknownQuestionSelectors = await server.ssrLoadModule('/src/features/unknownQuestions/state/unknownQuestionsSelectors.ts')
   ;({ uploadProjectImages } = await server.ssrLoadModule('/src/features/projects/state/uploadProjectImages.ts'))
+})
+
+test('analytics requests keep chart state independent and ignore stale results', async () => {
+  const originalFetch = globalThis.fetch
+  const cases = [
+    { reducer: users.default, key: 'usersReducer', thunk: users.loadUserStats, path: '/users/analytics' },
+    { reducer: visitors.default, key: 'visitorsReducer', thunk: visitors.loadVisitorStats, path: '/visitors/analytics' },
+  ]
+  try {
+    for (const { reducer, key, thunk, path } of cases) {
+      const analyticsStore = configureStore({ reducer: { [key]: reducer } })
+      let resolveFirst
+      globalThis.fetch = async (url, options) => {
+        assert.equal(options.credentials, 'include')
+        if (url === `${path}?range=day`) return new Promise((resolve) => { resolveFirst = resolve })
+        if (url === `${path}?range=month`) return Response.json([{ date: '2026-12-01', count: 4 }])
+        if (url === `${path}?range=week`) return Response.json({ detail: 'Not authorized' }, { status: 403 })
+        throw new Error(`Unexpected request: ${url}`)
+      }
+
+      const first = analyticsStore.dispatch(thunk('day'))
+      assert.equal(analyticsStore.getState()[key].statsStatus, 'loading')
+      assert.equal(analyticsStore.getState()[key].status, 'idle')
+      await analyticsStore.dispatch(thunk('month')).unwrap()
+      resolveFirst(Response.json([{ date: '2026-12-28', count: 1 }]))
+      await first
+      assert.deepEqual(analyticsStore.getState()[key].stats, [{ date: '2026-12-01', count: 4 }])
+      assert.equal(analyticsStore.getState()[key].statsStatus, 'succeeded')
+
+      await analyticsStore.dispatch(thunk('week'))
+      assert.equal(analyticsStore.getState()[key].statsStatus, 'failed')
+      assert.equal(analyticsStore.getState()[key].statsError, 'Not authorized')
+      analyticsStore.dispatch(auth.logout.fulfilled(undefined, 'logout'))
+      assert.equal(analyticsStore.getState()[key].statsStatus, 'idle')
+      assert.equal(analyticsStore.getState()[key].statsError, null)
+    }
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('created charts display their own loading, empty and error states', () => {
+  const cases = [
+    { component: UsersCreatedChart, reducer: users.default, key: 'usersReducer' },
+    { component: VisitorsCreatedChart, reducer: visitors.default, key: 'visitorsReducer' },
+  ]
+  for (const { component, reducer, key } of cases) {
+    const render = (status) => {
+      const state = { ...reducer(undefined, { type: 'init' }), statsStatus: status }
+      const chartStore = configureStore({ reducer: { [key]: reducer }, preloadedState: { [key]: state } })
+      return renderToStaticMarkup(createElement(Provider, { store: chartStore }, createElement(component)))
+    }
+
+    assert.match(render('loading'), /Loading/)
+    const empty = render('succeeded')
+    assert.match(empty, /No data yet/)
+    assert.match(empty, /aria-pressed="true"[^>]*>Daily/)
+    const failed = render('failed')
+    assert.match(failed, /role="alert"/)
+    assert.match(failed, />Retry<\/button>/)
+  }
+})
+
+test('chart data has a textual table alternative', () => {
+  const chartStore = configureStore({
+    reducer: { usersReducer: users.default },
+    preloadedState: { usersReducer: {
+      ...users.default(undefined, { type: 'init' }),
+      statsStatus: 'succeeded',
+      stats: [{ date: '2026-12-28', count: 7 }],
+    } },
+  })
+  const html = renderToStaticMarkup(createElement(Provider, { store: chartStore }, createElement(UsersCreatedChart)))
+  assert.match(html, /View data as a table/)
+  assert.match(html, /2026-12-28/)
+  assert.match(html, />7<\/td>/)
+})
+
+test('responsive admin rows keep page selection and show all fields', () => {
+  let selected = new Set([99])
+  const props = {
+    columns: [{ field: 'id', headerName: 'ID' }, { field: 'name', headerName: 'Name' }, { field: 'tech', headerName: 'Tech stack' }],
+    rows: [{ id: 1, name: 'Example', tech: { Backend: ['Python', 'FastAPI'] } }, { id: 2, name: 'Other', tech: null }],
+    selected, selectable: true, busy: false, hasError: false,
+    onSelectionChange: (ids) => { selected = ids },
+    pagination: { model: { page: 0, pageSize: 10 }, onChange: () => {}, hasNextPage: true },
+  }
+  const html = renderToStaticMarkup(createElement(ResponsiveAdminRows, props))
+  assert.match(html, /Example/)
+  assert.match(html, /Backend: Python, FastAPI/)
+  assert.match(html, /Page 1/)
+
+  const tree = ResponsiveAdminRows(props)
+  const selectAll = tree.props.children[0]
+  selectAll.props.control.props.onChange({ target: { checked: true } })
+  assert.deepEqual([...selected].sort((a, b) => a - b), [1, 2, 99])
+  const updated = ResponsiveAdminRows({ ...props, selected })
+  updated.props.children[0].props.control.props.onChange({ target: { checked: false } })
+  assert.deepEqual([...selected], [99])
+
+  const failed = renderToStaticMarkup(createElement(ResponsiveAdminRows, { ...props, rows: [], hasError: true }))
+  assert.doesNotMatch(failed, /No rows found/)
+})
+
+test('wide admin tables use cards only on mobile screens', () => {
+  const renderAt = (width) => {
+    const theme = createTheme({
+      components: {
+        MuiUseMediaQuery: {
+          defaultProps: { ssrMatchMedia: (query) => ({ matches: width <= Number(query.match(/\d+/)?.[0]) }) },
+        },
+      },
+    })
+    return renderToStaticMarkup(createElement(ThemeProvider, { theme },
+      createElement(AdminTable, {
+        columns: [{ field: 'name', headerName: 'Name', width: 1000 }],
+        rows: [{ id: 1, name: 'Example' }],
+        onDelete: async () => {},
+      })))
+  }
+  assert.match(renderAt(600), /Select row 1/)
+  assert.doesNotMatch(renderAt(601), /Select row 1/)
+  assert.doesNotMatch(renderAt(1024), /Select row 1/)
+})
+
+test('network failures show a helpful message', async () => {
+  const originalFetch = globalThis.fetch
+  const testStore = configureStore({ reducer: { usersReducer: users.default } })
+  globalThis.fetch = async () => { throw new TypeError('Failed to fetch') }
+  try {
+    await assert.rejects(testStore.dispatch(users.loadUserStats('day')).unwrap(), { message: 'Unable to connect. Check your connection and try again.' })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('messages-per-conversation analytics uses its own state and clears on logout', async () => {
+  const originalFetch = globalThis.fetch
+  const analyticsStore = configureStore({ reducer: { conversationsReducer: conversations.default } })
+  let resolveFirst
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, '/conversations/analytics/messages-per-conversation')
+    assert.equal(options.credentials, 'include')
+    return new Promise((resolve) => { resolveFirst = resolve })
+  }
+  try {
+    const pending = analyticsStore.dispatch(conversations.loadMessagesPerConversation())
+    assert.equal(analyticsStore.getState().conversationsReducer.messagesPerConversationStatus, 'loading')
+    resolveFirst(Response.json([{ conversation_id: '42', count: 8 }]))
+    await pending.unwrap()
+    assert.deepEqual(analyticsStore.getState().conversationsReducer.messagesPerConversation, [
+      { conversation_id: '42', count: 8 },
+    ])
+    assert.equal(analyticsStore.getState().conversationsReducer.messagesPerConversationStatus, 'succeeded')
+
+    globalThis.fetch = async () => Response.json({ detail: 'Not authorized' }, { status: 403 })
+    await analyticsStore.dispatch(conversations.loadMessagesPerConversation())
+    assert.equal(analyticsStore.getState().conversationsReducer.messagesPerConversationStatus, 'failed')
+    assert.equal(analyticsStore.getState().conversationsReducer.messagesPerConversationError, 'Not authorized')
+
+    globalThis.fetch = async () => new Promise((resolve) => { resolveFirst = resolve })
+    const late = analyticsStore.dispatch(conversations.loadMessagesPerConversation())
+    analyticsStore.dispatch(auth.logout.fulfilled(undefined, 'logout'))
+    resolveFirst(Response.json([{ conversation_id: '99', count: 2 }]))
+    await late
+    assert.deepEqual(analyticsStore.getState().conversationsReducer.messagesPerConversation, [])
+    assert.equal(analyticsStore.getState().conversationsReducer.messagesPerConversationStatus, 'idle')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('messages-per-conversation chart displays its loading, empty and error states', () => {
+  const initialState = conversations.default(undefined, { type: 'init' })
+  const render = (state) => {
+    const chartStore = configureStore({
+      reducer: { conversationsReducer: conversations.default },
+      preloadedState: { conversationsReducer: { ...initialState, ...state } },
+    })
+    return renderToStaticMarkup(createElement(Provider, { store: chartStore }, createElement(MessagesPerConversationsChart)))
+  }
+
+  assert.match(render({ messagesPerConversationStatus: 'loading' }), /Loading/)
+  const empty = render({ messagesPerConversationStatus: 'succeeded' })
+  assert.match(empty, /No data yet/)
+  assert.doesNotMatch(empty, /Daily|Weekly|Monthly/)
+  assert.match(render({ messagesPerConversationStatus: 'failed', messagesPerConversationError: 'Not authorized' }), /Not authorized/)
 })
 
 test('conversation viewer provides ID and type filters without deletion controls', () => {

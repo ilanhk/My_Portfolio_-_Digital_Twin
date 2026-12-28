@@ -27,11 +27,11 @@ export default function ChatPage() {
   return (
     <div className={styles.layout}>
       <ConversationsSideBar />
-      <main className={styles.content}>
+      <div className={styles.content}>
         {invalid ? <p role="alert">Invalid conversation address.</p>
           : id !== null && selectedId !== id ? <p>Loading conversation...</p>
             : <ChatScreen historyEnabled />}
-      </main>
+      </div>
     </div>
   )
 }

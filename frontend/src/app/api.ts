@@ -10,10 +10,18 @@ export class HttpError extends Error {
 }
 
 async function fetchResponse(path: string, options: RequestInit = {}): Promise<Response> {
-  const response = await fetch(`${BASE_URL}${path}`, {
-    ...options,
-    credentials: 'include',
-  })
+  let response: Response
+  try {
+    response = await fetch(`${BASE_URL}${path}`, {
+      ...options,
+      credentials: 'include',
+    })
+  } catch (error) {
+    if (error instanceof TypeError && !options.signal?.aborted) {
+      throw new Error('Unable to connect. Check your connection and try again.')
+    }
+    throw error
+  }
 
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null)

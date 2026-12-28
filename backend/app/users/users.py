@@ -1,12 +1,13 @@
 from app.database import get_db
 from app.users.models import User
-from sqlalchemy import func, select, text
+from sqlalchemy import Interval, cast, func, literal, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi.concurrency import run_in_threadpool
 from resend.exceptions import ResendError
 import hashlib
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -54,6 +55,25 @@ async def get_me(user: User = Depends(get_current_user)):
     return UserResponse.model_validate(user, from_attributes=True)
 
 
+# new users created by day, week, month
+@router.get("/analytics", dependencies=[Depends(get_owner)])
+async def get_new_users(
+    range: Literal["day", "week", "month"] = "day",
+    db: AsyncSession = Depends(get_db),
+):
+    unit = literal(range, literal_execute=True)  # safe: Literal limits the values
+    period = func.date_trunc(unit, User.created_at)
+    start = func.date_trunc(unit, func.now()) - cast(literal(f"11 {range}", literal_execute=True), Interval)
+
+    result = await db.execute(
+        select(period.label("period"), func.count().label("total"))
+        .where(User.created_at >= start)
+        .group_by(period)
+        .order_by(period)
+    )
+    return [{"date": row.period.strftime("%Y-%m-%d"), "count": row.total} for row in result.fetchall()]  
+
+
 # Get User by ID
 @router.get("/{user_id}", response_model=UserResponse, dependencies=[Depends(get_current_user)])
 async def get_user_by_id(user_id: int, current_user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
@@ -71,7 +91,6 @@ async def get_user_by_id(user_id: int, current_user=Depends(get_current_user), d
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     return user._mapping
-  
   
 # Update User
 @router.put("/{user_id}", response_model=UserResponse)
@@ -151,27 +170,3 @@ async def delete_user(user_id: int, db: AsyncSession = Depends(get_db)):
         raise
     return {"message": "User deleted successfully"}
 
-
-# # Get User Traffic per day, week , month 
-# from typing import Literal
-
-# # assumes this router is mounted at /api/analytics
-# @router.get("/traffic", dependencies=[Depends(get_owner)])
-# async def get_user_traffic(
-#     range: Literal["day", "week", "month"] = "day",
-#     db: AsyncSession = Depends(get_db),
-# ):
-#     result = await db.execute(
-#         text("""
-#             SELECT date_trunc(CAST(:unit AS text), s.visited_at) AS period,
-#                    COUNT(DISTINCT COALESCE(CAST(v.user_id AS text), CAST(v.id AS text))) AS count
-#             FROM visits s
-#             JOIN visitors v ON v.id = s.visitor_id
-#             WHERE s.visited_at >= date_trunc(CAST(:unit AS text), now())
-#                   - CAST('11 ' || CAST(:unit AS text) AS interval)
-#             GROUP BY period
-#             ORDER BY period
-#         """),
-#         {"unit": range},
-#     )
-#     return [{"date": row.period.strftime("%Y-%m-%d"), "count": row.count} for row in result.fetchall()]

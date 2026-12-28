@@ -6,3 +6,6 @@ export const selectVisitor = createSelector([visitorsState], (state) => state.se
 export const selectVisitorsStatus = createSelector([visitorsState], (state) => state.status)
 export const selectVisitorsError = createSelector([visitorsState], (state) => state.error)
 export const selectVisitorsNeedRefresh = createSelector([visitorsState], (state) => state.needsRefresh)
+export const selectVisitorStats = createSelector([visitorsState], (state) => state.stats)
+export const selectVisitorStatsStatus = createSelector([visitorsState], (state) => state.statsStatus)
+export const selectVisitorStatsError = createSelector([visitorsState], (state) => state.statsError)

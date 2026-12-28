@@ -6,19 +6,39 @@
 }
 
 .headerTitle {
+  grid-area: title;
+  min-width: 0;
   text-align: left;
 }
 
 .toolbar.toolbar {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-areas: "title navigation account";
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.25rem;
+}
+
+.headerTitle a {
+  min-height: 44px;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .navigation {
+  grid-area: navigation;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   text-align: center;
 }
 
+.navigation a,
+.account a {
+  min-height: 44px;
+}
+
 .account {
+  grid-area: account;
   text-align: right;
 }
 
@@ -33,4 +53,12 @@
   padding: 0.5rem 1rem;
   color: #861b1b;
   background: #ffe8e8;
+}
+
+@media (max-width: 700px) {
+  .toolbar.toolbar {
+    grid-template-areas: "title account" "navigation navigation";
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-block: 0.25rem;
+  }
 }

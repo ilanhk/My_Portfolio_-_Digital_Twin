@@ -1,0 +1,25 @@
+.details {
+  margin-top: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.details summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.details table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.details th,
+.details td {
+  padding: 0.4rem;
+  border: 1px solid var(--border);
+}

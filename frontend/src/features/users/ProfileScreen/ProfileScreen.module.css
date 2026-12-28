@@ -42,3 +42,7 @@
   color: var(--text-h);
   overflow-wrap: anywhere;
 }
+
+@media (max-width: 480px) {
+  .container { padding: 1rem; margin-block: 2rem; }
+}
