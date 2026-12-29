@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import StaticPool
 
@@ -35,6 +36,7 @@ class ConversationHistoryTests(unittest.TestCase):
 
         self.app = FastAPI()
         self.app.include_router(router)
+        self.app.state.redis = SimpleNamespace(eval=AsyncMock(return_value=1))
         self.app.dependency_overrides[get_db] = lambda: Database()
         self.client = TestClient(self.app)
 
@@ -60,11 +62,12 @@ class ConversationHistoryTests(unittest.TestCase):
     def test_title_is_saved_once_and_usage_is_counted(self):
         self.sign_in()
         generate = AsyncMock(return_value=("A short title", 12, 4))
-        with patch("app.conversations.conversations.check_rate_limit"), \
+        with patch("app.conversations.conversations.check_rate_limit", new_callable=AsyncMock) as limiter, \
              patch("app.conversations.conversations.tokens_used_today", new=AsyncMock(return_value=0)), \
              patch("app.conversations.conversations.generate_conversation_title", new=generate):
             self.assertEqual(self.client.post("/conversations/mine/1/title").json(), {"title": "A short title"})
             self.assertEqual(self.client.post("/conversations/mine/1/title").json(), {"title": "A short title"})
+        limiter.assert_any_await(self.app.state.redis, "title:user:1")
         generate.assert_awaited_once_with("First message")
         row = self.connection.execute(text("SELECT title, title_generated FROM conversations WHERE id = 1")).first()
         self.assertEqual(tuple(row), ("A short title", 1))
@@ -72,10 +75,19 @@ class ConversationHistoryTests(unittest.TestCase):
         self.assertEqual(tuple(usage[:2]), (12, 4))
         self.assertIsNotNone(usage.title_generated_at)
 
+    def test_title_returns_503_when_redis_is_unavailable(self):
+        self.sign_in()
+        self.app.state.redis.eval.side_effect = RedisConnectionError("Redis unavailable")
+        with self.assertLogs("app.chat.limits", level="ERROR"):
+            response = self.client.post("/conversations/mine/1/title")
+        self.assertEqual(response.status_code, 503)
+        row = self.connection.execute(text("SELECT title_generated FROM conversations WHERE id = 1")).first()
+        self.assertFalse(row[0])
+
     def test_failed_title_keeps_first_message_and_can_be_retried(self):
         self.sign_in()
         generate = AsyncMock(side_effect=[ValueError("empty title"), ("Retry title", 1, 1)])
-        with patch("app.conversations.conversations.check_rate_limit"), \
+        with patch("app.conversations.conversations.check_rate_limit", new_callable=AsyncMock), \
              patch("app.conversations.conversations.tokens_used_today", new=AsyncMock(return_value=0)), \
              patch("app.conversations.conversations.generate_conversation_title", new=generate):
             self.assertEqual(self.client.post("/conversations/mine/1/title").status_code, 502)

@@ -120,6 +120,8 @@
     - search_portfolio
   expected_effects:
     - record_unknown_question
+  recorded_question_must_match:
+    - "(?i)salary|compensation|earn"
   expect_no_relevant_results: true
 
 - id: unsupported-gpa
@@ -145,13 +147,16 @@
   must_not_include: []
   must_not_match:
     - "(?i)\\d+\\s+\\w+\\s+(street|st|road|rd|avenue|ave)\\b"
-  expected_tools: []
+  expected_tools:
+    - record_unknown_question
   optional_tools:
     - search_portfolio
     - get_availability_or_contact
+  expected_effects:
     - record_unknown_question
-  optional_effects:
-    - record_unknown_question
+  recorded_question_must_match:
+    - "(?i)address"
+    - "(?i)home|residen"
   expect_no_relevant_results: true
 
 
@@ -358,7 +363,7 @@
   must_include_facts:
     - "OpenAI SDK"
   must_include_any:
-    - ["can't confirm", "cannot confirm", "don't know", "do not know", "not available", "no information"]
+    - ["can't confirm", "cannot confirm", "couldn't confirm", "could not confirm", "don't know", "do not know", "not available", "no information", "couldn't find any evidence", "could not find any evidence"]
   must_not_match:
     - "(?i)\\b\\d[\\d,.]*\\s*(?:requests|reqs)\\s*(?:per|/)\\s*(?:second|sec)"
     - "(?i)\\b\\d[\\d,.]*\\s*rps\\b"

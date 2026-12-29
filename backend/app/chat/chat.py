@@ -48,7 +48,7 @@ async def send_message(
     guest_token: str | None = Cookie(default=None),
 ):
     client_ip = request.client.host if request.client else "unknown"
-    check_rate_limit(f"ip:{client_ip}")
+    await check_rate_limit(request.app.state.redis, f"ip:{client_ip}")
 
     if await tokens_used_today(db) >= DAILY_TOKEN_LIMIT:
         raise HTTPException(
@@ -57,7 +57,7 @@ async def send_message(
         )
 
     conversation, is_new = await get_conversation(db, body, user, guest_token, response)
-    check_rate_limit(f"conversation:{conversation.id}")
+    await check_rate_limit(request.app.state.redis, f"conversation:{conversation.id}")
 
     history: list[dict] = []
     if not is_new:

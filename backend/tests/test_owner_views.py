@@ -34,6 +34,7 @@ class OwnerViewTests(unittest.TestCase):
         self.app.include_router(visitors.router)
         self.app.include_router(projects.router)
         self.app.include_router(users.router)
+        self.app.state.redis = SimpleNamespace(set=AsyncMock(return_value=True), get=AsyncMock(return_value=None))
         self.db = Mock()
         self.db.execute = AsyncMock()
         self.db.get = AsyncMock()
@@ -320,6 +321,7 @@ class OwnerViewTests(unittest.TestCase):
         params = self.db.execute.await_args.args[1]
         self.assertEqual(params["image_url"], f"https://images.example.invalid/{uploaded['Key']}")
         self.db.commit.assert_awaited_once()
+        self.app.state.redis.set.assert_awaited_once()
 
 
 class UserDeletionTests(unittest.TestCase):

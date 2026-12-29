@@ -72,15 +72,30 @@ def find_failures(
             "i do not know",
             "i can't confirm",
             "i cannot confirm",
+            "i couldn't confirm",
+            "i could not confirm",
             "i don't have information",
             "i do not have information",
+            "i don't have access to",
+            "i do not have access to",
             "the information isn't available",
             "the information is not available",
+            "isn't available from the sources",
+            "is not available from the sources",
+            "couldn't find any evidence",
+            "could not find any evidence",
             "not able to confirm",
             "i don't have that information",
             "i cannot provide that information",
         )
-        if not any(phrase in normalized_reply for phrase in map(normalize, uncertainty_phrases)):
+        unavailable_fact = re.search(
+            r"\bi (?:don['’]t|do not) have\b[^.!?;\n]{1,100}\bavailable\b",
+            reply,
+            flags=re.IGNORECASE,
+        )
+        if not unavailable_fact and not any(
+            phrase in normalized_reply for phrase in map(normalize, uncertainty_phrases)
+        ):
             failures.append("did not clearly acknowledge uncertainty")
     optional = set(case.get("optional_tools", []))
     required_tools = sorted(case.get("expected_tools", []))

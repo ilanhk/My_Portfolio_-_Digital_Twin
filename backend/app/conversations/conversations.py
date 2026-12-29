@@ -1,5 +1,5 @@
 import logging
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from openai import OpenAIError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -65,10 +65,11 @@ async def get_my_conversation_messages(
 @router.post("/mine/{conversation_id}/title")
 async def create_my_conversation_title(
     conversation_id: int,
+    request: Request,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    check_rate_limit(f"title:user:{user.id}")
+    await check_rate_limit(request.app.state.redis, f"title:user:{user.id}")
     result = await db.execute(
         text("""
             SELECT title, title_generated FROM conversations

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { useDispatch, useSelector, useStore } from 'react-redux'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import IconButton from '@mui/material/IconButton'
 import SendIcon from '@mui/icons-material/Send'
 import ReactMarkdown from 'react-markdown'
@@ -103,6 +103,10 @@ export default function ChatScreen({ historyEnabled = false }: { historyEnabled?
   return (
     <section id="chat" className={styles.chat}>
       <h2 className={styles.chat_title}>Chat with my digital twin</h2>
+      <p>
+        You are chatting with AI. Messages are stored and sent to OpenAI.
+        Avoid sharing sensitive information. <Link to="/privacy">Privacy and deletion requests</Link>.
+      </p>
 
       <div ref={messagesRef} className={styles.messages} aria-live="polite">
         {showSuggestions && (

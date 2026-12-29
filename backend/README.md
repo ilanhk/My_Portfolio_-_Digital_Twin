@@ -14,6 +14,83 @@ psycopg's async driver:
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --loop app.loop:new_event_loop --reload
 ```
 
+For local Redis, start Docker Desktop and run from the repository root:
+
+```powershell
+docker compose up -d redis
+docker compose exec redis redis-cli ping
+```
+
+Redis is available at `127.0.0.1:6379` and is bound to the local machine only.
+This development instance does not persist data; restarting it clears its keys.
+Set `REDIS_URL=redis://127.0.0.1:6379/0` in `backend\.env`. Chat and title
+generation use Redis for their rolling rate limits; if Redis is unavailable,
+those requests return HTTP 503 rather than bypassing the limits. The client
+connects on first use, so the `/health` endpoint does not verify Redis.
+Stop the container with `docker compose stop redis`. For deployment, use a
+secured Redis service with appropriate access controls and TLS.
+
+## Deployment checklist
+
+The root `render.yaml` is a starting point for a Render web service. Automatic
+deployment is off. Its build installs dependencies and rebuilds the Chroma
+collection from the repository's portfolio content; the resulting index is
+included in the build rather than relying on an ignored local index. A new
+build rebuilds it again. The embedding model may need to download on first
+use if it is not cached. Test the build, retrieval, and a service restart in
+staging before relying on this setup.
+
+The LinkedIn PDF is tracked in Git, indexed, and read into the agent's system
+prompt. It contains an email address. Review and approve it and all other
+portfolio source material before making the deployment available to visitors;
+do not assume indexing makes information private.
+
+Before deploying:
+
+1. Provision staging PostgreSQL and Redis separately from production. Set
+   `DATABASE_URL`, `REDIS_URL`, `SECRET_KEY`, `ALGORITHM`, `OPENAI_API_KEY`,
+   `RESEND_API_KEY`, `FRONTEND_URL`, and `TRUSTED_ORIGINS` in Render; keep
+   secrets out of Git. Configure `MY_EMAIL` and public contact/CV settings if
+   those features are used. Image uploads also need the R2 settings below.
+   The current email sender is `onboarding@resend.dev`: configure and test a
+   verified Resend sender/domain before expecting public email delivery.
+2. Provision the database with `schema.sql` and the numbered SQL migrations in
+   order **only for a new, empty database**. These scripts are not a tracked
+   migration framework; inspect existing schemas and migration history before
+   applying anything to an existing database. Set up backups and test restores.
+3. Serve the Vercel frontend over HTTPS. The backend's cookies are `Secure`
+   and `SameSite=Strict`, so requests from a Vercel domain directly to an
+   unrelated `onrender.com` domain will not work reliably. Configure an
+   HTTPS same-origin reverse proxy for the API, use its path as
+   `VITE_APP_BASE_URL`, and include the exact public frontend origin in
+   `TRUSTED_ORIGINS`. Configure Vercel's SPA fallback and test refreshes on
+   client-side routes. Configure `VITE_CONTACT_EMAIL` to show the preferred
+   deletion-request email, or the privacy page links to LinkedIn.
+4. Configure trusted proxy handling only after verifying the actual Vercel
+   and Render proxy chain. The limiter uses `request.client.host`; trusting
+   arbitrary forwarded headers permits spoofed IPs, while not trusting the
+   correct proxy may group visitors together. Add an edge limit or use an
+   authenticated, trusted proxy; verify the effective client IP in staging.
+   Redis shares the rolling rate limit across workers. The daily token check
+   is not atomic, and failed requests may not be counted; it is not a hard
+   spending cap. Set OpenAI provider-side limits and alerts separately.
+5. Monitor `/health` for process liveness and `/ready` for PostgreSQL and
+   Redis connectivity. `/ready` does not verify Chroma or OpenAI. Configure
+   external alerts for availability, application errors, and provider cost;
+   review the existing structured chat logs without logging message contents.
+6. In staging, verify guest and registered chat, email registration and login,
+   consent and deletion requests, mobile layout, rate limits, Redis/database
+   failures, retrieval after deployment, and retrieval after a service restart.
+   Live OpenAI evaluations cost money and can vary between runs.
+
+No automatic retention or deletion schedule is currently implemented. Choose
+and document one before production, and establish an actual deletion process
+for guest conversations as well as registered accounts.
+
+The Redis rate-limit tests use `redis://127.0.0.1:6379/0` by default. To use
+another **non-production** Redis instance, set `TEST_REDIS_URL` before running
+the tests. Tests use unique keys and delete only their own keys.
+
 The registration columns are added by
 `migrations\001_add_user_registration_fields.sql`, which is intended for the
 original, empty `users` table. Apply it only once. It is not an Alembic
@@ -50,7 +127,11 @@ the new address; the existing email remains active until the link is used.
 `GET /projects/` and `GET /projects/{id}` include an `images` array for each
 project. Each image contains `id`, `image_url`, nullable `alt_text`, and
 `sort_order`; images are ordered by `sort_order` and then `id`. Projects with
-no images return an empty array.
+no images return an empty array. Public project reads are cached in Redis for
+60 seconds, with list entries separated by `limit` and `offset`. Project and
+image changes invalidate the cache after the database commit. Cache failures
+are logged and reads fall back to PostgreSQL; if invalidation fails, cached
+data can remain stale until it expires. Redis is not a source of truth.
 
 Project image file uploads require a Cloudflare R2 bucket with public read
 access through a custom domain or public development URL. Configure
@@ -82,6 +163,11 @@ uses the configured OpenAI model, is rate-limited, and counts toward the daily
 token budget. Existing conversation titles remain unchanged.
 `GET /unknown-questions/` lists questions the agent could not answer.
 Owners can delete one with `DELETE /unknown-questions/{question_id}`.
+The agent is instructed to record unknown private questions, such as a
+question about an unknown salary, without disclosing or recording private
+values. Unknown questions are stored in the database; treat them as
+potentially sensitive. Because the model chooses when and what to record,
+the instruction alone does not guarantee consistent recording or redaction.
 `GET /visitors/` and `GET /visitors/{id}` show recruiter details; visitor
 updates and deletion are owner-only as well. The project, user, visitor,
 conversation and unknown-question lists return arrays and accept `limit`

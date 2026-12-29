@@ -15,8 +15,7 @@ export default function PrivacyScreen() {
       <p>
         If you use the chat, I store the messages in that conversation, a
         conversation id, and a guest cookie so you can continue the same chat.
-        I may also store the IP address used to send a message, only to apply
-        rate limits.
+        IP addresses are used for rate limiting.
       </p>
       <p>
         If you create an account, I store your email, name, optional recruiter
@@ -55,16 +54,14 @@ export default function PrivacyScreen() {
 
       <h2>How long</h2>
       <p>
-        I keep chat and visitor records while this site is running, and I may
-        delete inactive guest chats after 12 months. I delete your information
-        sooner if you ask, unless I still need a record to run the site or
-        handle abuse.
+        Chat and visitor records are retained while a retention policy is being
+        decided. You can request deletion using the contact method below.
       </p>
 
       <h2>Your rights</h2>
       <p>
         You can ask to see, correct, or delete your information
-        {site.email ? <> by emailing <a href={`mailto:${site.email}`}>{site.email}</a></> : null}.
+        {site.email ? <> by emailing <a href={`mailto:${site.email}`}>{site.email}</a></> : <> through <a href={site.linkedinUrl} target="_blank" rel="noopener noreferrer">LinkedIn</a></>}.
       </p>
 
       <p><Link to="/">Back to the site</Link></p>

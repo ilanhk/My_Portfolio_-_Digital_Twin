@@ -1,7 +1,9 @@
-import time
-from collections import defaultdict, deque
+import logging
+from uuid import uuid4
 
 from fastapi import HTTPException
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,21 +11,45 @@ from app.messages.models import Message
 
 GUEST_MAX_MESSAGES = 30
 USER_MAX_MESSAGES = 100
+logger = logging.getLogger(__name__)
+
 RATE_LIMIT_PER_MINUTE = 10
 
-# In-memory and per-process; use a shared store such as Redis if you run several workers
-_recent_requests: dict[str, deque[float]] = defaultdict(deque)
+RATE_LIMIT_SCRIPT = """
+local now_parts = redis.call('TIME')
+local now = now_parts[1] * 1000 + math.floor(now_parts[2] / 1000)
+local cutoff = now - 60000
+
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', '(' .. cutoff)
+
+if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[1]) then
+    return 0
+end
+
+redis.call('ZADD', KEYS[1], now, ARGV[2])
+redis.call('PEXPIRE', KEYS[1], 60001)
+return 1
+"""
 
 
-def check_rate_limit(key: str) -> None:
-    now = time.monotonic()
-    window = _recent_requests[key]
-    while window and now - window[0] > 60:
-        window.popleft()
-    if len(window) >= RATE_LIMIT_PER_MINUTE:
+async def check_rate_limit(redis: Redis, key: str) -> None:
+    try:
+        allowed = await redis.eval(
+            RATE_LIMIT_SCRIPT,
+            1,
+            f"rate_limit:{key}",
+            RATE_LIMIT_PER_MINUTE,
+            uuid4().hex,
+        )
+    except RedisError as exc:
+        logger.exception("Rate limiter unavailable")
+        raise HTTPException(
+            status_code=503,
+            detail="Service temporarily unavailable. Please try again.",
+        ) from exc
+
+    if not allowed:
         raise HTTPException(status_code=429, detail="Too many messages, slow down")
-    window.append(now)
-
 
 async def tokens_used_today(db: AsyncSession) -> int:
     total = await db.scalar(

@@ -33,8 +33,12 @@ RECORD_UNKNOWN_QUESTION_TOOL = {
     "function": {
         "name": "record_unknown_question",
         "description": (
-            "Record a visitor's specific unanswered fact when the available sources do not "
-            "contain enough information to answer it. Do not invent an answer."
+            "Record a question about a specific unknown career, project, or private fact "
+            "about the portfolio owner, even if other parts are answerable. For private "
+            "facts, record only the question, not private values or visitor details. "
+            "Do not record a fact as unknown solely because it cannot be disclosed. "
+            "Do not record details the visitor must provide, such as a missing role or job "
+            "description. Ask the visitor for those details instead."
         ),
         "parameters": {
             "type": "object",

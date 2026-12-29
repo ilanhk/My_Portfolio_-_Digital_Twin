@@ -1,4 +1,3 @@
-from unittest import result
 import io
 import logging
 import os
@@ -14,8 +13,9 @@ from app.projects.models import Project
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from app.auth.dependencies import get_owner
+from app.cache import invalidate_cache, read_cache, write_cache
 from .schemas import ProjectCreateRequest, ProjectUpdateRequest
 
 router = APIRouter(
@@ -29,7 +29,7 @@ IMAGE_TYPES = {"JPEG": ("jpg", "image/jpeg"), "PNG": ("png", "image/png"), "WEBP
 
 # Create a project 
 @router.post("/", dependencies=[Depends(get_owner)])
-async def create_project(request: ProjectCreateRequest, db: AsyncSession = Depends(get_db)):
+async def create_project(request: ProjectCreateRequest, http_request: Request, db: AsyncSession = Depends(get_db)):
     new_project = Project(
         title=request.title,
         summary=request.summary,
@@ -40,6 +40,7 @@ async def create_project(request: ProjectCreateRequest, db: AsyncSession = Depen
     )
     db.add(new_project)
     await db.commit()
+    await invalidate_cache(http_request.app.state.redis, "projects")
     await db.refresh(new_project)
     return new_project
 
@@ -74,10 +75,15 @@ PROJECTS_WITH_IMAGES = """
 # get all projects
 @router.get("/")
 async def get_all_projects(
+    request: Request,
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
 ):
+    cache_key = f"list:{limit}:{offset}"
+    generation, cached = await read_cache(request.app.state.redis, cache_key, list, "projects")
+    if cached is not None:
+        return cached
     result = await db.execute(text(
         PROJECTS_WITH_IMAGES
         + " WHERE p.id IN (SELECT id FROM projects"
@@ -85,11 +91,17 @@ async def get_all_projects(
         + " LIMIT :limit OFFSET :offset)"
         + " ORDER BY p.sort_order, p.created_at DESC, p.id DESC, i.sort_order, i.id"
     ), {"limit": limit, "offset": offset})
-    return projects_with_images(result.fetchall())
+    projects = projects_with_images(result.fetchall())
+    await write_cache(request.app.state.redis, generation, cache_key, projects, "projects")
+    return projects
 
 # get project by Id
 @router.get("/{project_id}")
-async def get_project_by_id(project_id: int, db: AsyncSession = Depends(get_db)):
+async def get_project_by_id(project_id: int, request: Request, db: AsyncSession = Depends(get_db)):
+    cache_key = f"detail:{project_id}"
+    generation, cached = await read_cache(request.app.state.redis, cache_key, dict, "projects")
+    if cached is not None:
+        return cached
     result = await db.execute(
         text(PROJECTS_WITH_IMAGES + " WHERE p.id = :id ORDER BY i.sort_order, i.id"),
         {"id": project_id},
@@ -97,6 +109,7 @@ async def get_project_by_id(project_id: int, db: AsyncSession = Depends(get_db))
     projects = projects_with_images(result.fetchall())
     if not projects:
         raise HTTPException(status_code=404, detail="Project not found")
+    await write_cache(request.app.state.redis, generation, cache_key, projects[0], "projects")
     return projects[0]
 
 # update a project
@@ -104,6 +117,7 @@ async def get_project_by_id(project_id: int, db: AsyncSession = Depends(get_db))
 async def update_project(
     project_id: int,
     request: ProjectUpdateRequest,
+    http_request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     # 1. Load the project
@@ -120,23 +134,25 @@ async def update_project(
 
     # 4. Save
     await db.commit()
+    await invalidate_cache(http_request.app.state.redis, "projects")
     return {"message": "Project updated successfully"}
 
 # delete a project
 @router.delete("/{project_id}", dependencies=[Depends(get_owner)])
-async def delete_project(project_id: int, db: AsyncSession = Depends(get_db)):
+async def delete_project(project_id: int, request: Request, db: AsyncSession = Depends(get_db)):
     result = await db.execute(text("SELECT * FROM projects WHERE id = :id"), {"id": project_id})
     project = result.fetchone()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     await db.execute(text("DELETE FROM projects WHERE id = :id"), {"id": project_id})
     await db.commit()
+    await invalidate_cache(request.app.state.redis, "projects")
     return {"message": "Project deleted successfully"}
 
 
 # Add an image to a project
 @router.post("/{project_id}/images/upload", dependencies=[Depends(get_owner)])
-async def upload_project_image(project_id: int, file: UploadFile = File(...), db: AsyncSession = Depends(get_db)):
+async def upload_project_image(project_id: int, request: Request, file: UploadFile = File(...), db: AsyncSession = Depends(get_db)):
     result = await db.execute(text("SELECT id FROM projects WHERE id = :id"), {"id": project_id})
     if result.first() is None:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -180,11 +196,12 @@ async def upload_project_image(project_id: int, file: UploadFile = File(...), db
         except (BotoCoreError, ClientError):
             logger.exception("Could not clean up uploaded project image %s", key)
         raise
+    await invalidate_cache(request.app.state.redis, "projects")
     return {"message": "Image added successfully"}
 
 
 @router.post("/{project_id}/images", dependencies=[Depends(get_owner)])
-async def add_project_image(project_id: int, image_url: str, alt_text: str | None = None, db: AsyncSession = Depends(get_db)):
+async def add_project_image(project_id: int, image_url: str, request: Request, alt_text: str | None = None, db: AsyncSession = Depends(get_db)):
     result = await db.execute(text("SELECT * FROM projects WHERE id = :id"), {"id": project_id})
     project = result.fetchone()
     if not project:
@@ -200,11 +217,12 @@ async def add_project_image(project_id: int, image_url: str, alt_text: str | Non
         },
     )
     await db.commit()
+    await invalidate_cache(request.app.state.redis, "projects")
     return {"message": "Image added successfully"}
 
 # Remove an image from a project
 @router.delete("/{project_id}/images/{image_id}", dependencies=[Depends(get_owner)])
-async def remove_project_image(project_id: int, image_id: int, db: AsyncSession = Depends(get_db)):
+async def remove_project_image(project_id: int, image_id: int, request: Request, db: AsyncSession = Depends(get_db)):
     result = await db.execute(text("SELECT * FROM projects WHERE id = :id"), {"id": project_id})
     project = result.fetchone()
     if not project:
@@ -215,4 +233,5 @@ async def remove_project_image(project_id: int, image_id: int, db: AsyncSession 
         raise HTTPException(status_code=404, detail="Image not found")
     await db.execute(text("DELETE FROM project_images WHERE id = :id"), {"id": image_id})
     await db.commit()
+    await invalidate_cache(request.app.state.redis, "projects")
     return {"message": "Image removed successfully"}
