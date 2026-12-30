@@ -25,6 +25,19 @@ router = APIRouter(
 )
 logger = logging.getLogger(__name__)
 
+
+async def deliver_or_rollback(db: AsyncSession, delivery) -> None:
+    try:
+        await delivery
+    except (ResendError, RuntimeError) as error:
+        # Transport errors can quote request headers, which contain the API key
+        error_type = getattr(error, "error_type", type(error).__name__)
+        reason = "" if error_type in ("HttpClientError", "RuntimeError") else str(error)
+        logger.error("Email delivery failed (%s) %s", error_type, reason)
+        await db.rollback()
+        raise HTTPException(status_code=502, detail="Could not send the email. Please try again in a minute.")
+
+
 @router.post("/register", response_model=UserResponse, status_code=201)
 async def register(request: RegisterRequest, db: AsyncSession = Depends(get_db)):
     password_hash = await run_in_threadpool(password_hasher.hash, request.password)
@@ -49,6 +62,7 @@ async def register(request: RegisterRequest, db: AsyncSession = Depends(get_db))
             """),
             {"user_id": user.id, "email": user.email, "token_hash": email_verification_token_hash},
         )
+        await deliver_or_rollback(db, send_email_verification_email(user.email, email_verification_token))
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
@@ -60,8 +74,6 @@ async def register(request: RegisterRequest, db: AsyncSession = Depends(get_db))
             raise HTTPException(status_code=409, detail="Email already registered") from exc
         raise
     await db.refresh(user)
-    
-    await send_email_verification_email(user.email, email_verification_token)
 
     return UserResponse(
         id=user.id,
@@ -163,9 +175,8 @@ async def resend_verification(request: ResendVerificationRequest, db: AsyncSessi
         """),
         {"user_id": user.id, "email": user.email, "token_hash": hashlib.sha256(token.encode()).hexdigest()},
     )
+    await deliver_or_rollback(db, send_email_verification_email(user.email, token))
     await db.commit()
-
-    await send_email_verification_email(user.email, token)
     return message
 
 
@@ -231,8 +242,8 @@ async def login(request: LoginRequest, db: AsyncSession = Depends(get_db)):
         """),
         {"challenge_hash": challenge_hash, "user_id": user.id, "email": user.email, "code_hash": code_hash},
     )
+    await deliver_or_rollback(db, send_2fa_email(user.email, code))
     await db.commit()
-    await send_2fa_email(user.email, code)
 
     return {"message": "2FA code sent", "challenge": challenge}
 
@@ -294,12 +305,7 @@ async def resend_2fa(request: Resend2FARequest, db: AsyncSession = Depends(get_d
     if challenge is None:
         await db.rollback()
         raise HTTPException(status_code=400, detail="Login challenge expired. Please log in again.")
-    try:
-        await send_2fa_email(challenge.email, code)
-    except (ResendError, RuntimeError):
-        logger.exception("Could not resend login code")
-        await db.rollback()
-        raise HTTPException(status_code=502, detail="Could not send code. Please try again in a minute.")
+    await deliver_or_rollback(db, send_2fa_email(challenge.email, code))
     await db.commit()
     return {"message": "A new code has been sent to your email."}
 
@@ -386,9 +392,8 @@ async def forgot_password(request: ForgotPasswordRequest, db: AsyncSession = Dep
         """),
         {"user_id": user.id, "email": user.email, "token_hash": reset_token_hash},
     )
+    await deliver_or_rollback(db, send_password_reset_email(user.email, reset_token))
     await db.commit()
-
-    await send_password_reset_email(user.email, reset_token)
 
     return {"message": "Password reset email sent"}
 

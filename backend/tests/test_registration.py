@@ -32,6 +32,27 @@ class RegistrationTests(unittest.IsolatedAsyncioTestCase):
         db.commit.assert_awaited_once()
         db.refresh.assert_awaited_once_with(user)
 
+    async def test_failed_verification_email_does_not_save_the_account(self):
+        db = Mock()
+        db.flush = AsyncMock()
+        db.execute = AsyncMock()
+        db.commit = AsyncMock()
+        db.rollback = AsyncMock()
+        request = RegisterRequest(
+            email="recruiter@example.invalid",
+            full_name="Recruiter",
+            password="Example-password1",
+        )
+
+        with patch("app.auth.auth.send_email_verification_email", new_callable=AsyncMock,
+                   side_effect=RuntimeError("delivery error")):
+            with self.assertRaises(HTTPException) as caught:
+                await register(request, db)
+
+        self.assertEqual(caught.exception.status_code, 502)
+        db.rollback.assert_awaited_once()
+        db.commit.assert_not_awaited()
+
     async def test_duplicate_email_rolls_back(self):
         class DuplicateError(Exception):
             sqlstate = "23505"
