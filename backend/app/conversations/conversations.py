@@ -209,3 +209,25 @@ async def get_conversation(
     return conversation._mapping
 
 
+@router.delete("/{conversation_id}", dependencies=[Depends(get_owner)])
+async def delete_conversation(
+    conversation_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(Conversation.id).where(Conversation.id == conversation_id).with_for_update()
+    )
+    if result.first() is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    try:
+        params = {"id": conversation_id}
+        await db.execute(text("DELETE FROM messages WHERE conversation_id = :id"), params)
+        await db.execute(text("DELETE FROM conversations WHERE id = :id"), params)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        logger.exception("Could not delete conversation")
+        raise
+    return {"message": "Conversation deleted successfully"}
+
+

@@ -83,9 +83,16 @@ Before deploying:
    failures, retrieval after deployment, and retrieval after a service restart.
    Live OpenAI evaluations cost money and can vary between runs.
 
-No automatic retention or deletion schedule is currently implemented. Choose
-and document one before production, and establish an actual deletion process
-for guest conversations as well as registered accounts.
+Chat and visitor records are kept until deletion is requested; no automatic
+retention schedule is implemented. Requests are handled manually through the
+site's public contact method. Verify the requester's authority and identify
+the exact records before deleting them; a conversation ID alone is not proof
+of identity. An owner can delete a specific conversation with
+`DELETE /conversations/{id}`, which removes its messages and cascade-linked
+unknown questions and recruiter contacts. Visitor profiles and registered
+accounts require separate deletion if requested. Guest conversations may not
+be linkable to a requester after their cookie expires, so do not promise
+identification in every case. Review backups and provider retention separately.
 
 The Redis rate-limit tests use `redis://127.0.0.1:6379/0` by default. To use
 another **non-production** Redis instance, set `TEST_REDIS_URL` before running

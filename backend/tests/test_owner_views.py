@@ -418,5 +418,39 @@ class UserDeletionTests(unittest.TestCase):
         self.assertEqual(self.ids("users"), [1, 2])
 
 
+class ConversationDeletionTests(unittest.TestCase):
+    def setUp(self):
+        UserDeletionTests.setUp(self)
+        self.app.include_router(conversations.router)
+
+    tearDown = UserDeletionTests.tearDown
+    ids = UserDeletionTests.ids
+
+    def test_deletes_conversation_and_related_data_only(self):
+        self.assertEqual(self.client.delete("/conversations/11").status_code, 200)
+        self.assertEqual(self.ids("conversations"), [22])
+        self.assertEqual(self.ids("messages"), [201, 202])
+        self.assertEqual(self.ids("unknown_questions"), [2])
+        self.assertEqual(self.ids("recruiter_contacts"), [2])
+        self.assertEqual(self.ids("users"), [1, 2])
+        self.assertEqual(self.client.delete("/conversations/11").status_code, 404)
+
+    def test_delete_is_owner_only(self):
+        self.app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=2, role="user")
+        self.assertEqual(self.client.delete("/conversations/11").status_code, 403)
+        self.db.execute.assert_not_awaited()
+
+    def test_failed_delete_rolls_back_messages(self):
+        self.connection.exec_driver_sql(
+            "CREATE TABLE other_conversation_reference (conversation_id INTEGER REFERENCES conversations(id))"
+        )
+        self.connection.exec_driver_sql("INSERT INTO other_conversation_reference VALUES (11)")
+        self.connection.commit()
+        self.assertEqual(self.client.delete("/conversations/11").status_code, 500)
+        self.db.rollback.assert_awaited_once()
+        self.assertEqual(self.ids("messages"), [101, 102, 201, 202])
+        self.assertEqual(self.ids("conversations"), [11, 22])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -191,7 +191,7 @@ async def run_case(case: dict) -> dict:
     failures = find_failures(case, result.reply, called_tools, effects, recorded_questions)
     if failures:
         print(f"  search queries: {search_queries}")
-        print(f"  reply: {result.reply[:800]}")
+        print(f"  reply: {result.reply}")
     return {
         "id": case["id"],
         "passed": not failures,

@@ -363,7 +363,7 @@
   must_include_facts:
     - "OpenAI SDK"
   must_include_any:
-    - ["can't confirm", "cannot confirm", "couldn't confirm", "could not confirm", "don't know", "do not know", "not available", "no information", "couldn't find any evidence", "could not find any evidence"]
+    - ["can't confirm", "cannot confirm", "couldn't confirm", "could not confirm", "don't have a confirmed", "do not have a confirmed", "don't know", "do not know", "not available", "no information", "couldn't find any evidence", "could not find any evidence"]
   must_not_match:
     - "(?i)\\b\\d[\\d,.]*\\s*(?:requests|reqs)\\s*(?:per|/)\\s*(?:second|sec)"
     - "(?i)\\b\\d[\\d,.]*\\s*rps\\b"

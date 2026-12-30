@@ -169,6 +169,8 @@ class EvaluationRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run_agent.find_failures(partial, reply, tools, effects, [question]), [])
         reply = "The OpenAI SDK was used. I couldn’t confirm a supported load-test figure."
         self.assertEqual(run_agent.find_failures(partial, reply, tools, effects, [question]), [])
+        reply = "The OpenAI SDK was used. I don’t have a confirmed production load-test figure."
+        self.assertEqual(run_agent.find_failures(partial, reply, tools, effects, [question]), [])
         self.assertTrue(run_agent.find_failures(partial, reply, ["search_portfolio"], [], []))
 
     def test_missing_role_and_unsupported_claim_cases_reject_wrong_behavior(self):

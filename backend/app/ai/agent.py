@@ -56,6 +56,8 @@ async def chat(message: str, history: list[dict], ctx: ToolContext) -> ChatResul
             completion_tokens += response.usage.completion_tokens
 
         choice = response.choices[0]
+        if choice.finish_reason == "length":
+            raise ValueError("Assistant response exceeded the completion token limit")
         if choice.finish_reason != "tool_calls":
             return ChatResult(
                 choice.message.content or "", prompt_tokens, completion_tokens, tools_called

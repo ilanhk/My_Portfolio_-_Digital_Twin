@@ -54,18 +54,23 @@ export default function PrivacyScreen() {
 
       <h2>How long</h2>
       <p>
-        Chat and visitor records are retained while a retention policy is being
-        decided. You can request deletion using the contact method below.
+        Chat and visitor records are kept until you request deletion. There is
+        no automatic deletion schedule. Backup copies and third-party providers
+        may retain information separately.
       </p>
 
       <h2>Your rights</h2>
       <p>
         You can ask to see, correct, or delete your information
         {site.email ? <> by emailing <a href={`mailto:${site.email}`}>{site.email}</a></> : <> through <a href={site.linkedinUrl} target="_blank" rel="noopener noreferrer">LinkedIn</a></>}.
+        I may need information to identify your records and verify your request.
+        The chat displays a conversation reference after a reply; it helps locate
+        the conversation but does not prove identity. Do not send passwords or
+        cookie values.
       </p>
 
       <p><Link to="/">Back to the site</Link></p>
-      <p className={styles.updated}>Last updated: 24 December 2026</p>
+      <p className={styles.updated}>Last updated: 30 December 2026</p>
     </div>
   )
 }

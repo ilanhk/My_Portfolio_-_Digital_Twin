@@ -107,6 +107,9 @@ export default function ChatScreen({ historyEnabled = false }: { historyEnabled?
         You are chatting with AI. Messages are stored and sent to OpenAI.
         Avoid sharing sensitive information. <Link to="/privacy">Privacy and deletion requests</Link>.
       </p>
+      {conversationId !== null && (
+        <p>Conversation reference: {conversationId}. Keep it for deletion requests; it does not verify identity.</p>
+      )}
 
       <div ref={messagesRef} className={styles.messages} aria-live="polite">
         {showSuggestions && (

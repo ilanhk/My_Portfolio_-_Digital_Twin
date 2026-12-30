@@ -68,6 +68,13 @@ class AgentToolLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("couldn't finish", result.reply)
         self.assertEqual(len(result.tools_called), MAX_TOOL_ITERATIONS + 1)
 
+    async def test_truncated_response_is_not_returned_as_complete(self):
+        response = completion(content="An incomplete answer")
+        response.choices[0].finish_reason = "length"
+        with patch.object(agent, "openai", fake_openai([response])):
+            with self.assertRaisesRegex(ValueError, "completion token limit"):
+                await agent.chat("Question", [], self.context())
+
     async def test_title_generation_normalizes_output_and_reports_usage(self):
         client = fake_openai([completion(content='  "A short\n title" ', prompt_tokens=7, completion_tokens=3)])
         with patch.object(agent, "openai", client):
