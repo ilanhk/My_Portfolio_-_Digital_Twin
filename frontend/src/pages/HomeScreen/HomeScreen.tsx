@@ -11,7 +11,6 @@ const HomeScreen = () => {
   return (
     <div>
       <Hero />
-      {/* <hr className={styles.divider} /> */}
       {isAuthenticated ? <ChatPage /> : <ChatScreen />}
       <hr className={styles.divider} />
       <ProjectsScreen />
