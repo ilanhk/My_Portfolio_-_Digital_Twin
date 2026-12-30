@@ -1,6 +1,6 @@
 .chat {
   width: calc(100% - 1rem);
-  max-width: 700px;
+  max-width: 900px;
   margin: 1rem auto;
   scroll-margin-top: 5rem;
 }
@@ -12,7 +12,7 @@
 }
 
 .messages {
-  height: 300px;
+  height: clamp(300px, 60vh, 600px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
