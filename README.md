@@ -16,9 +16,7 @@ Try asking:
 - "How does the digital twin use RAG?"
 
 Guest chat is available without an account. The backend runs on a free Render
-instance, so the first request after inactivity may take a minute. Registration
-emails currently use Resend's test sender and are limited to the Resend
-account owner's address.
+instance, so the first request after inactivity may take a minute.
 
 ## What this project demonstrates
 
@@ -169,8 +167,8 @@ and how to interpret their results.
 
 - The assistant can produce incorrect or incomplete answers; tool use and
   privacy instructions are not guarantees.
-- A verified Resend sender domain is needed before registration and login
-  emails can be sent to arbitrary visitors.
+- Registration and login depend on email delivery through Resend; the sender
+  domain must remain verified and delivery should be tested after deployment.
 - Chat and visitor records are retained until deletion is requested; there is
   no automatic retention schedule. See the [deletion guidance](backend/README.md#deployment-checklist).
 - The daily token check is not a hard spending cap. Trusted-proxy handling,

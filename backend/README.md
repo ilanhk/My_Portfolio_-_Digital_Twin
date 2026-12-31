@@ -52,8 +52,9 @@ Before deploying:
    `RESEND_API_KEY`, `FRONTEND_URL`, and `TRUSTED_ORIGINS` in Render; keep
    secrets out of Git. Configure `MY_EMAIL` and public contact/CV settings if
    those features are used. Image uploads also need the R2 settings below.
-   The current email sender is `onboarding@resend.dev`: configure and test a
-   verified Resend sender/domain before expecting public email delivery.
+   The email sender is `noreply@mail.ilanliebermanportfolio.com`; the Resend
+   key must belong to an account with that domain verified. Test public email
+   delivery before relying on registration or login.
 2. Provision the database with `schema.sql` and the numbered SQL migrations in
    order **only for a new, empty database**. These scripts are not a tracked
    migration framework; inspect existing schemas and migration history before

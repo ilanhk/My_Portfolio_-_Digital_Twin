@@ -5,9 +5,19 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 
 from app.auth.auth import RegisterRequest, password_hasher, register
+from app.emails.sendemail import send_email_verification_email
 
 
 class RegistrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_verification_email_uses_verified_sender(self):
+        with patch("app.emails.sendemail.resend.Emails.send_async", new_callable=AsyncMock) as send:
+            send.return_value = {"id": "email-id"}
+            await send_email_verification_email("recipient@example.invalid", "test-token")
+
+        params = send.await_args.args[0]
+        self.assertEqual(params["from"], "Ilan Lieberman Digital Twin <noreply@mail.ilanliebermanportfolio.com>")
+        self.assertEqual(params["to"], ["recipient@example.invalid"])
+
     async def test_registration_hashes_password_and_saves_optional_fields(self):
         db = Mock()
         db.flush = AsyncMock(side_effect=lambda: setattr(db.add.call_args.args[0], "id", 1))

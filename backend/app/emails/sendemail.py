@@ -14,7 +14,7 @@ FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
 
 async def send_email(recipient: str, subject: str, body: str) -> str:
     params: resend.Emails.SendParams = {
-        "from": "Ilan Lieberman Digital Twin <onboarding@resend.dev>",
+        "from": "Ilan Lieberman Digital Twin <noreply@mail.ilanliebermanportfolio.com>",
         "to": [recipient],
         "subject": subject,
         "text": body,
