@@ -21,9 +21,7 @@ export default function Hero() {
       <h1 id="hero-heading" className={styles.title}>{site.name}</h1>
       <p className={styles.role}>Software Engineer (Full Stack / Backend) | AI Engineer</p>
       <p className={styles.lede}>
-        I build web apps with React, FastAPI, and PostgreSQL. This site is my
-        digital twin: ask it about my work, then open a CV or LinkedIn if you
-        want to talk.
+        I build LLM applications with RAG and AI agents, and full-stack web apps in Python (FastAPI, Django) and TypeScript (Nodejs, React). This site is my digital twin: ask it about my work, then open a CV or LinkedIn if you want to talk.
       </p>
       <div className={styles.actions}>
         {site.cvs.length > 0 && (
